@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { api, message, RequestError } from "../workspace/api.ts";
+import { api, AUTH_INVALID_EVENT, message, RequestError } from "../workspace/api.ts";
 import type { Profile } from "../workspace/api.ts";
 
 type SessionProfile = {
@@ -10,43 +10,58 @@ type SessionProfile = {
   state: "loading" | "guest" | "authenticated" | "error";
   error: string;
 };
-const SessionProfileContext = createContext<(SessionProfile & { refresh: () => Promise<Profile | null> }) | null>(null);
+const SessionProfileContext = createContext<(SessionProfile & { refresh: (background?: boolean) => Promise<Profile | null> }) | null>(null);
 
 // Mount once at the root. Identity comes only from the HttpOnly browser gateway.
 export function SessionProfileProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionProfile>({ profile: null, state: "loading", error: "" });
   const current = useRef<AbortController | null>(null);
-  const refresh = useCallback(async () => {
+  const pending = useRef<Promise<Profile | null> | null>(null);
+  const refresh = useCallback((background = false): Promise<Profile | null> => {
+    if (pending.current && background) return pending.current;
     current.current?.abort();
     const controller = new AbortController();
     current.current = controller;
     // Hide the previous account immediately while validating the current cookies.
-    setSession({ profile: null, state: "loading", error: "" });
-    try {
+    if (!background) setSession({ profile: null, state: "loading", error: "" });
+    const work = (async () => { try {
       const profile = await api<Profile>("/me", { signal: controller.signal });
       if (controller.signal.aborted) return null;
       setSession({ profile, state: "authenticated", error: "" });
       return profile;
     } catch (error) {
-      if (!controller.signal.aborted) setSession(error instanceof RequestError && error.status === 401
+      if (!controller.signal.aborted) setSession(previous => error instanceof RequestError && error.status === 401
         ? { profile: null, state: "guest", error: "" }
-        : { profile: null, state: "error", error: "Your session could not be checked. Try again before continuing." });
+        : background && previous.profile
+          ? { ...previous, error: "Your session could not be checked. Try again before continuing." }
+          : { profile: null, state: "error", error: "Your session could not be checked. Try again before continuing." });
       return null;
-    }
+    } finally { if (current.current === controller) pending.current = null; } })();
+    pending.current = work;
+    return work;
   }, []);
   useEffect(() => {
     void refresh();
-    const revalidate = () => { if (document.visibilityState === "visible") void refresh(); };
+    const revalidate = () => { if (document.visibilityState === "visible") void refresh(true); };
+    const invalidate = () => {
+      current.current?.abort(); pending.current = null;
+      setSession({ profile: null, state: "guest", error: "" });
+    };
     const restore = (event: PageTransitionEvent) => { if (event.persisted) void refresh(); };
     window.addEventListener("focus", revalidate);
+    window.addEventListener(AUTH_INVALID_EVENT, invalidate);
     window.addEventListener("pageshow", restore);
     document.addEventListener("visibilitychange", revalidate);
     const timer = setInterval(revalidate, 60_000);
     const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("pt-market-auth") : null;
-    if (channel) channel.onmessage = () => { void refresh(); };
+    if (channel) channel.onmessage = event => {
+      if (event.data === "signed-out") invalidate();
+      else void refresh();
+    };
     return () => {
-      current.current?.abort(); clearInterval(timer); channel?.close();
+      current.current?.abort(); pending.current = null; clearInterval(timer); channel?.close();
       window.removeEventListener("focus", revalidate);
+      window.removeEventListener(AUTH_INVALID_EVENT, invalidate);
       window.removeEventListener("pageshow", restore);
       document.removeEventListener("visibilitychange", revalidate);
     };

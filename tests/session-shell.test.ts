@@ -202,13 +202,16 @@ test("raw download/upload failures also invalidate expired sessions", async () =
 test("shell terminal invalidation rejects late reads and uses event-driven revalidation only", () => {
   const source = readFileSync("src/components/workspace/workspace.tsx", "utf8");
   assert.match(source, /window\.addEventListener\(AUTH_INVALID_EVENT, invalidate\)/);
-  assert.match(source, /authInvalid\.current = true;\s*setProfile\(null\); setMobile\(false\)/);
+  assert.match(source, /authInvalid\.current = true;\s*setMobile\(false\)/);
   assert.match(source, /failure\.status === 403 && failure\.code === "ACCOUNT_SUSPENDED"/);
-  assert.match(source, /!controller\.signal\.aborted && !authInvalid\.current/);
-  assert.match(source, /inFlight \|\| authInvalid\.current \|\| controller\.signal\.aborted/);
-  assert.match(source, /window\.addEventListener\("focus", resume\)/);
-  assert.match(source, /document\.addEventListener\("visibilitychange", resume\)/);
-  assert.match(source, /window\.removeEventListener\("focus", resume\)/);
-  assert.match(source, /document\.removeEventListener\("visibilitychange", resume\)/);
+  assert.match(source, /const session = useSessionProfile\(\)/);
+  assert.doesNotMatch(source, /api<Profile>\("\/me"/);
+  const provider = readFileSync("src/components/home/live.tsx", "utf8");
+  assert.match(provider, /current\.current\?\.abort\(\); pending\.current = null/);
+  assert.match(provider, /if \(controller\.signal\.aborted\) return null/);
+  assert.match(provider, /window\.addEventListener\("focus", revalidate\)/);
+  assert.match(provider, /document\.addEventListener\("visibilitychange", revalidate\)/);
+  assert.match(provider, /window\.removeEventListener\("focus", revalidate\)/);
+  assert.match(provider, /document\.removeEventListener\("visibilitychange", revalidate\)/);
   assert.doesNotMatch(source, /beforeunload|setInterval/);
 });

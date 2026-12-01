@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { api, RequestError } from "./api";
 import { ActionForm, Brand, Field, Notice, PasswordField } from "./ui";
 import { Icon } from "../home/icons";
@@ -20,6 +21,7 @@ const titles: Record<AuthMode, [string, string]> = {
 };
 
 export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
+  const router = useRouter();
   const session = useSessionProfile();
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [error, setError] = useState(""), [status, setStatus] = useState("");
@@ -32,9 +34,9 @@ export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
   useEffect(() => {
     // Recovery, reset, verification and callback sessions must finish their own flow.
     if (entryMode && session.state === "authenticated" && session.profile?.status === "active") {
-      location.replace(safeReturnPath(new URLSearchParams(location.search).get("returnTo")));
+      router.replace(safeReturnPath(new URLSearchParams(location.search).get("returnTo")));
     }
-  }, [entryMode, session.state, session.profile]);
+  }, [entryMode, session.state, session.profile, router]);
   useEffect(() => {
     if (!cooldown) return;
     const timer = setTimeout(() => setCooldown(cooldown - 1), 1000);
@@ -82,7 +84,7 @@ export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
       {entryMode && session.state !== "guest" ? <div className="auth-result">
         {session.state === "error" ? <><Notice tone="error">{session.error}</Notice><button className="button button-secondary" type="button" onClick={() => void session.refresh()}>Try again</button></> :
         session.profile && session.profile.status !== "active" ? <Notice tone="error" title="This account is unavailable.">Workspace access is restricted. Contact the platform administrator for a review.</Notice> :
-        <p role="status">{session.state === "authenticated" ? "Opening your workspace…" : "Checking your session…"}</p>}
+        <div className="auth-session-placeholder" role="status"><span className="sr-only">{session.state === "authenticated" ? "Opening your workspace…" : "Checking your session…"}</span><div className="loading-placeholder" /><div className="loading-placeholder" /><div className="loading-placeholder" /></div>}
       </div> : status ? <div className="auth-result"><Notice tone="success">{status}</Notice><div className="auth-result-actions"><WorkspaceLink className="button button-primary" href={mode === "callback" ? "/workspaces" : "/login"}>{mode === "callback" ? "Continue to your workspace" : "Back to sign in"}<Icon name="arrow" /></WorkspaceLink>{mode === "forgot-password" && <button type="button" className="button button-secondary" onClick={() => setStatus("")}>Request another recovery email</button>}</div></div> :
       mode === "callback" ? <div className="auth-result">{!error ? <div className="auth-checking" role="status"><span className="app-spinner" aria-hidden="true" /><span>Checking your secure email link…</span></div> : <div className="auth-result-actions"><WorkspaceLink className="button button-primary" href={recoveryFlow ? "/forgot-password" : "/verify-email"}>{recoveryFlow ? "Request a recovery link" : "Request another email"}</WorkspaceLink><WorkspaceLink className="button button-secondary" href="/login">Back to sign in</WorkspaceLink></div>}</div> :
       mode === "verify-email" ? <>

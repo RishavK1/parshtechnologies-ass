@@ -29,7 +29,8 @@ test("session revalidation cancels stale responses and handles restore, expiry a
   for (const event of ["focus", "pageshow", "visibilitychange"]) assert.ok(text.includes(`"${event}"`));
   assert.match(text, /setInterval\(revalidate, 60_000\)/);
   assert.match(text, /new BroadcastChannel\("pt-market-auth"\)/);
-  assert.match(text, /channel\.onmessage = \(\) => \{ void refresh\(\); \}/);
+  assert.match(text, /event\.data === "signed-out"\) invalidate\(\)/);
+  assert.match(text, /else void refresh\(\)/);
   assert.match(text, /clearInterval\(timer\); channel\?\.close\(\)/);
 });
 
@@ -40,7 +41,7 @@ test("homepage desktop/mobile share session actions, with signup only for confir
   assert.ok(text.includes("{accountAction()}"));
   assert.ok(text.includes("{accountAction(true)}"));
   assert.match(text, /mobile \? "Your workspace" : "Dashboard"/);
-  assert.match(text, /session\.state === "guest" && <a href="\/signup"/);
+  assert.match(text, /session\.state === "guest" && <WorkspaceLink href="\/signup"/);
   assert.match(text, /session\.state === "loading".*Checking session/s);
   assert.match(text, /session\.state === "error".*Retry session/s);
 });
@@ -49,7 +50,7 @@ test("only login/signup auto-redirect active sessions; recovery workflows keep t
   const text = await source("workspace/auth-screen.tsx");
   assert.match(text, /const entryMode = mode === "login" \|\| mode === "signup"/);
   assert.match(text, /if \(entryMode && session\.state === "authenticated" && session\.profile\?\.status === "active"\)/);
-  assert.match(text, /location\.replace\(safeReturnPath\(new URLSearchParams\(location\.search\)\.get\("returnTo"\)\)\)/);
+  assert.match(text, /router\.replace\(safeReturnPath\(new URLSearchParams\(location\.search\)\.get\("returnTo"\)\)\)/);
   assert.match(text, /entryMode && session\.state !== "guest"/);
   assert.match(text, /session\.profile\.status !== "active".*This account is unavailable/s);
   assert.match(text, /if \(initialMode !== "callback" && initialMode !== "reset-password"\) return/);

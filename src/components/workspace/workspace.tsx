@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { WorkspaceLink as Link, WorkspaceNavigation, useWorkspacePending, useWorkspaceStalled } from "./navigation";
 import { api, AUTH_INVALID_EVENT, message, RequestError } from "./api";
 import type { Profile } from "./api";
-import { ActionForm, Brand, Empty, Field, Loading, Notice, Panel, PasswordField, Status } from "./ui";
+import { ActionForm, Brand, Empty, Field, Notice, Panel, PasswordField, Status } from "./ui";
 import { Icon } from "../home/icons";
 import { BusinessSettings } from "./business-settings";
 import { VerificationScreen, AdminVerifications } from "./verification";
@@ -13,6 +13,7 @@ import { CommerceView, buyerSections, supplierSections, adminSections } from "./
 import { WorkspaceDashboard } from "./dashboard";
 import { requestNavigation } from "./guard";
 import { ManagementView, managementAdminSections, managementBuyerSections, managementSupplierSections } from "./management-router";
+import { useSessionProfile } from "../home/live";
 
 const titles: Record<string, string> = { overview: "Overview", business: "Business details", addresses: "Addresses", team: "Team & approvers", verification: "Business verification", account: "Your account", verifications: "Verification reviews", catalogue: "Product catalogue", suppliers: "Supplier directory", "saved-lists": "Saved lists", cart: "Your cart", "quick-order": "Quick order", products: "Your products", inventory: "Inventory", "supplier-profile": "Public supplier profile", delivery: "Delivery terms", rfqs: "Quotation requests", quotations: "Purchase quotations", checkouts: "Checkout", orders: "Orders", disputes: "Order dispute", funding: "Funding reviews" };
 const nav = [["overview", "Overview", "layers"], ["business", "Business details", "box"], ["addresses", "Addresses", "truck"], ["team", "Team & approvers", "users"], ["verification", "Verification", "shield"]] as const;
@@ -30,19 +31,21 @@ function WorkspaceContent() {
   const segments = pathname.split("/").filter(Boolean).slice(1);
   const pending = useWorkspacePending();
   const stalled = useWorkspaceStalled();
-  const [profile, setProfile] = useState<Profile | null>(null), [error, setError] = useState(""), [mobile, setMobile] = useState(false);
+  const session = useSessionProfile();
+  const profile = session.profile;
+  const [error, setError] = useState(""), [mobile, setMobile] = useState(false);
   const authInvalid = useRef(false);
   const id = segments[0], page = segments[1] ?? "overview";
   const admin = id === "admin", account = id === "account";
   const company = profile?.memberships.find(item => item.company_id === id);
-  async function reload() { const value = await api<Profile>("/me"); if (!authInvalid.current) setProfile(value); }
+  async function reload() { await session.refresh(true); }
   useEffect(() => { setMobile(false); }, [pathname]);
   useEffect(() => {
     const invalidate = (event: Event) => {
       const failure = (event as CustomEvent<RequestError>).detail;
       if (authInvalid.current) return;
       authInvalid.current = true;
-      setProfile(null); setMobile(false);
+      setMobile(false);
       if (failure.status === 403 && failure.code === "ACCOUNT_SUSPENDED") setError(failure.message);
       else location.replace("/login?returnTo=" + encodeURIComponent(location.pathname + location.search));
     };
@@ -54,35 +57,18 @@ function WorkspaceContent() {
     window.addEventListener("pageshow", restore);
     const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("pt-market-auth");
     if (channel) channel.onmessage = event => {
-      if (event.data === "signed-out") { authInvalid.current = true; setProfile(null); location.replace("/login"); }
+      if (event.data === "signed-out") { authInvalid.current = true; location.replace("/login"); }
     };
     return () => { window.removeEventListener("pageshow", restore); channel?.close(); };
   }, []);
   useEffect(() => {
-    const controller = new AbortController();
-    let inFlight = false;
-    // Event-driven revalidation keeps unsaved forms mounted on transient failures.
-    const revalidate = () => {
-      if (inFlight || authInvalid.current || controller.signal.aborted) return;
-      inFlight = true;
-      void api<Profile>("/me", { signal: controller.signal }).then(value => {
-        if (!controller.signal.aborted && !authInvalid.current) { setProfile(value); setError(""); }
-      }).catch(err => {
-        if (!controller.signal.aborted && !authInvalid.current) setError(message(err));
-      }).finally(() => { inFlight = false; });
-    };
-    const resume = () => { if (document.visibilityState === "visible") revalidate(); };
-    revalidate();
-    window.addEventListener("focus", resume);
-    document.addEventListener("visibilitychange", resume);
-    return () => {
-      controller.abort();
-      window.removeEventListener("focus", resume);
-      document.removeEventListener("visibilitychange", resume);
-    };
-  }, [pathname]);
+    if (session.state === "guest" && !authInvalid.current) {
+      location.replace("/login?returnTo=" + encodeURIComponent(location.pathname + location.search));
+    }
+  }, [session.state]);
   if (error && !profile) return <div className="workspace-picker"><Brand /><Notice tone="error" title="Unable to open your workspace">{error}</Notice><a href="/login" className="button button-secondary">Back to sign in</a></div>;
-  if (!profile) return <div className="workspace-picker"><Brand /><Loading /></div>;
+  if (!profile && session.state === "error") return <div className="workspace-picker"><Brand /><Notice tone="error">{session.error}</Notice><button type="button" className="button button-secondary" onClick={() => void session.refresh()}>Try again</button></div>;
+  if (!profile) return <div className="workspace-entry" aria-busy="true"><header className="workspace-entry-header"><Brand /></header><main className="workspace-entry-main" role="status"><span className="sr-only">Opening your workspace…</span><div className="loading-placeholder loading-heading" /><div className="loading-placeholder loading-panel" /><div className="loading-placeholder loading-panel" /></main></div>;
   if (!id || id === "new") return <div className="workspace-picker">
     <a className="skip-link" href="#main">Skip to content</a>
     <header className="picker-header"><Brand /><Link className="text-button" href="/workspaces/account">Your account</Link></header>
@@ -120,9 +106,10 @@ function WorkspaceContent() {
     <div className="workspace-body"><header className="workspace-topbar"><button className="icon-button mobile-workspace-toggle" type="button" aria-label="Open workspace navigation" aria-expanded={mobile} onClick={() => setMobile(true)}><Icon name="menu" /></button><span>{admin ? "Platform" : company?.kind === "supplier" ? "Supplier workspace" : account ? "Account" : "Buyer workspace"}<span className="breadcrumb-separator">/</span>{titles[activePage] ?? "Workspace"}</span><Link href="/workspaces" className="text-button">Switch workspace</Link></header>
       <main id="main" className={`workspace-main${["business", "account"].includes(activePage) ? " workspace-main-settings" : ""}`} aria-busy={pending}>
         <div className="app-page-heading"><div><h1>{titles[activePage] ?? "Workspace"}</h1><p>{admin ? "Platform administration" : company?.name ?? "Manage your personal details and security."}</p></div>{company && <Status value={company.verification_status} />}</div>
-        {error && <Notice tone="error">{error}</Notice>}
+         {error && <Notice tone="error">{error}</Notice>}
+         {session.error && <Notice tone="error">{session.error} <button type="button" className="text-button" onClick={() => void session.refresh(true)}>Try again</button></Notice>}
         {stalled && <Notice tone="error" title="This page could not be opened">Navigation took longer than expected. Your workspace is still available. <button type="button" className="button button-secondary" onClick={async () => { if (await requestNavigation()) location.assign(stalled); }}>Retry page</button></Notice>}
-        {pending ? <Loading /> : <div key={pathname} className="workspace-view">{denied ? <Empty title="This workspace isn’t available." action={<Link href="/workspaces" className="button button-primary">Choose a workspace</Link>}>You may not have access, or the workspace address may be incorrect.</Empty> :
+         {pending && <p className="workspace-navigation-status" role="status">Opening page…</p>}<div key={pathname} className="workspace-view">{denied ? <Empty title="This workspace isn’t available." action={<Link href="/workspaces" className="button button-primary">Choose a workspace</Link>}>You may not have access, or the workspace address may be incorrect.</Empty> :
         company?.company_status === "suspended" ? <Notice tone="error" title="This business is suspended.">Workspace actions are unavailable. Contact the platform administrator for a review.</Notice> :
         account ? <Account profile={profile} reload={reload} /> :
         activePage === "overview" ? <WorkspaceDashboard profile={profile} company={company} admin={admin} /> :
@@ -131,7 +118,7 @@ function WorkspaceContent() {
         admin && activePage === "verifications" ? <AdminVerifications profile={profile} verificationId={segments[2]} /> :
         company && activePage === "verification" ? <VerificationScreen company={company} reload={reload} /> :
         company && ["business", "addresses", "team"].includes(activePage) ? <BusinessSettings page={activePage} company={company} reload={reload} /> :
-        <Empty title="Page not found." action={<Link className="button button-secondary" href={`/workspaces/${id}`}>Back to overview</Link>}>Choose a page from your workspace navigation.</Empty>}</div>}
+         <Empty title="Page not found." action={<Link className="button button-secondary" href={`/workspaces/${id}`}>Back to overview</Link>}>Choose a page from your workspace navigation.</Empty>}</div>
       </main>
     </div>
     {mobile && <MobileNavigation onClose={() => setMobile(false)}><Brand /><nav aria-label="Mobile workspace navigation">{!account && <WorkspaceMenu links={links} activePage={activePage} base={`/workspaces/${id}`} supplier={company?.kind === "supplier"} admin={admin} onSelect={() => setMobile(false)} />}<Link href="/workspaces" onNavigate={() => setMobile(false)}>Switch workspace</Link><Link href="/workspaces/account" onNavigate={() => setMobile(false)}>Your account</Link><Link href="/" onNavigate={() => setMobile(false)}>Marketplace</Link></nav><SignOut /></MobileNavigation>}

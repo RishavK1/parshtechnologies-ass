@@ -198,7 +198,7 @@ test("report metrics reconcile against fixture orders and supplier exports stay 
   for (const path of ["/admin/dashboard", `/supplier/dashboard?company_id=${access.companies.supplier}`]) {
     assert.equal((await api("GET", path, path.startsWith("/admin") ? "admin" : "supplier")).status, 200);
   }
-  const response = await app.handle(new Request(`http://localhost/api/v1/supplier/exports/settlements?company_id=${access.companies.supplier}`, {
+  const response = await app.handle(new Request(`http://localhost/api/v1/supplier/exports/settlements?company_id=${access.companies.supplier}&date_from=${encodeURIComponent(from)}`, {
     headers: { authorization: `Bearer ${access.tokens.supplier}` },
   }));
   assert.equal(response.status, 200, await response.clone().text());

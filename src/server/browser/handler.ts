@@ -23,10 +23,7 @@ export function createBrowserHandler(config = readConfig()) {
   const pool = createPool(config);
   const responseHeaders = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
   async function service<T>(work: Parameters<typeof transaction<T>>[2]) {
-    return transaction(pool, null, async db => {
-      await db.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({ internal: "jobs" })]);
-      return work(db);
-    });
+    return transaction(pool, null, work, true);
   }
   async function internal(request: Request, path: string, method: string, body?: Uint8Array | string, token?: string) {
     const url = new URL(request.url);
@@ -63,15 +60,26 @@ export function createBrowserHandler(config = readConfig()) {
   async function current(request: Request): Promise<Tokens> {
     const token = readSessionCookie(request);
     requireValue(token, 401, "SESSION_EXPIRED", "Your session has ended. Sign in again.");
-    return service(async db => {
-      const row = (await db.query("SELECT encrypted_tokens FROM market_private.browser_sessions WHERE token_hash=$1 AND expires_at>now() FOR UPDATE", [sessionHash(token)])).rows[0];
-      requireValue(row, 401, "SESSION_EXPIRED", "Your session has ended. Sign in again.");
-      let tokens = parse(tokensSchema, openTokens(row.encrypted_tokens));
+    function expiresSoon(tokens: Tokens) {
       let expiry = tokens.expires_at ?? 0;
       if (!expiry) {
         try { expiry = JSON.parse(Buffer.from(tokens.access_token.split(".")[1], "base64url").toString()).exp ?? 0; } catch { /* refresh through provider */ }
       }
-      if (expiry * 1000 < Date.now() + 60000) {
+      return expiry * 1000 < Date.now() + 60000;
+    }
+    // Ordinary reads do not need to serialize behind a session-wide write lock.
+    // Still read the live row on EVERY request so local revocation is immediate.
+    const existing = await service(async db => {
+      const row = (await db.query("SELECT encrypted_tokens FROM market_private.browser_sessions WHERE token_hash=$1 AND expires_at>now()", [sessionHash(token)])).rows[0];
+      requireValue(row, 401, "SESSION_EXPIRED", "Your session has ended. Sign in again.");
+      return parse(tokensSchema, openTokens(row.encrypted_tokens));
+    });
+    if (!expiresSoon(existing)) return existing;
+    return service(async db => {
+      const row = (await db.query("SELECT encrypted_tokens FROM market_private.browser_sessions WHERE token_hash=$1 AND expires_at>now() FOR UPDATE", [sessionHash(token)])).rows[0];
+      requireValue(row, 401, "SESSION_EXPIRED", "Your session has ended. Sign in again.");
+      let tokens = parse(tokensSchema, openTokens(row.encrypted_tokens));
+      if (expiresSoon(tokens)) {
         // The row lock coordinates refresh rotation across tabs AND app instances.
         const result = await internal(request, "/auth/refresh", "POST", JSON.stringify({ refresh_token: tokens.refresh_token }));
         if (!result.ok) {

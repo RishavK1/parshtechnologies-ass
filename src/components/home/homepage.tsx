@@ -9,6 +9,7 @@ import { api, message } from "../workspace/api";
 import type { Page } from "../workspace/api";
 import { BrandMark, Icon } from "./icons";
 import { ProductArt } from "./product-art";
+import { WorkspaceLink } from "../workspace/navigation";
 
 const navigation = [
   { label: "Categories", href: "#categories" },
@@ -28,8 +29,8 @@ function Header() {
     const className = mobile ? undefined : "text-button nav-signin";
     if (session.state === "loading") return <span className={className} role="status" aria-label="Checking session">Checking session…</span>;
     if (session.state === "error") return <button type="button" className={className ?? "text-button"} onClick={() => void session.refresh()} aria-label="Session unavailable. Retry session check">Retry session</button>;
-    if (session.state === "authenticated") return <a className={className} href="/workspaces">{mobile ? "Your workspace" : "Dashboard"}{mobile && <Icon name="chevron" />}</a>;
-    return <a className={className} href="/login">Sign in{mobile && <Icon name="chevron" />}</a>;
+    if (session.state === "authenticated") return <WorkspaceLink className={className} href="/workspaces">{mobile ? "Your workspace" : "Dashboard"}{mobile && <Icon name="chevron" />}</WorkspaceLink>;
+    return <WorkspaceLink className={className} href="/login">Sign in{mobile && <Icon name="chevron" />}</WorkspaceLink>;
   }
   const menuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -49,19 +50,19 @@ function Header() {
       </nav>
       <div className="nav-actions">
         {accountAction()}
-        <a className="button button-primary nav-cta" href="/catalogue">Explore products<Icon name="arrow" /></a>
+        <WorkspaceLink className="button button-primary nav-cta" href="/catalogue">Explore products<Icon name="arrow" /></WorkspaceLink>
         <button ref={menuButton} className="icon-button mobile-menu-toggle" type="button" aria-label={open ? "Close navigation" : "Open navigation"} aria-expanded={open} aria-controls="mobile-navigation" onClick={() => setOpen(!open)}><Icon name={open ? "close" : "menu"} /></button>
       </div>
       {open && <nav id="mobile-navigation" className="mobile-nav" aria-label="Mobile navigation">
         {accountAction(true)}
-        {session.state === "guest" && <a href="/signup">Create an account<Icon name="chevron" /></a>}
+        {session.state === "guest" && <WorkspaceLink href="/signup">Create an account<Icon name="chevron" /></WorkspaceLink>}
         {navigation.map(item => <a key={item.href} href={item.href} onClick={() => setOpen(false)}>{item.label}<Icon name="chevron" /></a>)}
       </nav>}
     </div>
   </header>;
 }
 
-function PricingPreview({ onDetails, liveCategories }: { onDetails: (product: Product) => void; liveCategories: Category[] }) {
+function PricingPreview({ onDetails, liveCategories, categoriesLoading }: { onDetails: (product: Product) => void; liveCategories: Category[]; categoriesLoading: boolean }) {
   const [selected, setSelected] = useState<CategoryKey>("packaging");
   const id = categoryId(liveCategories, selected);
   const read = useHomeRead<Page<Product>>(id ? productsPath(id, "", "", 1) : null);
@@ -83,7 +84,7 @@ function PricingPreview({ onDetails, liveCategories }: { onDetails: (product: Pr
           {product && <button type="button" className="icon-button round-button" aria-label={`View ${product.name.toLowerCase()}`} onClick={() => onDetails(product)}><Icon name="arrow" /></button>}
         </div>
       </div>
-      {product ? <LivePricing key={product.id} product={product} /> : <div className="pricing-panel"><HomeReadStatus read={read} empty={id ? "No published products in this category." : "Current categories are unavailable."} /><a className="text-button" href="/catalogue">Browse catalogue<Icon name="arrow" /></a></div>}
+      {product ? <LivePricing key={product.id} product={product} /> : <div className="pricing-panel"><HomeReadStatus read={{ ...read, loading: categoriesLoading || read.loading }} empty={id ? "No published products in this category." : "Current categories are unavailable."} /><a className="text-button" href="/catalogue">Browse catalogue<Icon name="arrow" /></a></div>}
     </div>
   </div>;
 }
@@ -137,7 +138,7 @@ function PriceCalculator({ product }: { product: Detail }) {
   </>;
 }
 
-function Hero({ onDetails, liveCategories }: { onDetails: (product: Product) => void; liveCategories: Category[] }) {
+function Hero({ onDetails, liveCategories, categoriesLoading }: { onDetails: (product: Product) => void; liveCategories: Category[]; categoriesLoading: boolean }) {
   return <section className="hero container" aria-labelledby="hero-heading">
     <div className="hero-copy">
       <h1 id="hero-heading">The right supply.<br />A better way to buy.</h1>
@@ -147,7 +148,7 @@ function Hero({ onDetails, liveCategories }: { onDetails: (product: Product) => 
         <a className="button button-secondary" href="#how-it-works"><Icon name="play" />See how it works</a>
       </div>
     </div>
-    <PricingPreview onDetails={onDetails} liveCategories={liveCategories} />
+    <PricingPreview onDetails={onDetails} liveCategories={liveCategories} categoriesLoading={categoriesLoading} />
     <div className="hero-benefits">
       <span><Icon name="layers" />Pricing that scales with your order</span>
       <span><Icon name="message" />Direct supplier conversations</span>
@@ -183,9 +184,9 @@ function ProductCard({ product, onDetails, liveCategories }: { product: Product;
   </article>;
 }
 
-function Catalogue({ category, onCategory, onDetails, liveCategories }: {
+function Catalogue({ category, onCategory, onDetails, liveCategories, categoriesLoading }: {
   category: CategoryKey | "all"; onCategory: (category: CategoryKey | "all") => void;
-  onDetails: (product: Product) => void; liveCategories: Category[];
+  onDetails: (product: Product) => void; liveCategories: Category[]; categoriesLoading: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
@@ -209,7 +210,7 @@ function Catalogue({ category, onCategory, onDetails, liveCategories }: {
         <button type="button" aria-pressed={category === "all"} onClick={() => onCategory("all")}>All products</button>
         {categories.map(item => <button key={item.key} type="button" disabled={!categoryId(liveCategories, item.key)} aria-pressed={category === item.key} onClick={() => onCategory(item.key)}>{item.short}</button>)}
       </div>
-      <HomeReadStatus read={read} empty={!ready ? "Current categories are unavailable. Browse the catalogue or retry categories below." : undefined} />
+      <HomeReadStatus read={{ ...read, loading: categoriesLoading || read.loading }} empty={!ready ? "Current categories are unavailable. Browse the catalogue or retry categories." : undefined} />
       {read.data && <div className="catalogue-result-status sr-only" role="status">{read.data.total} matching products{search ? ` for ${search}` : ""}</div>}
       {visible.length > 0 ? <div className="product-grid">{visible.map(product => <ProductCard key={product.id} product={product} onDetails={onDetails} liveCategories={liveCategories} />)}</div> :
         read.data && <div className="catalogue-empty"><Icon name="search" /><h3>No products found</h3><p>Try a different name or category. Signed-in supplier access can be limited to your own products. Use a buyer workspace to source from other suppliers.</p><a className="text-button" href="/workspaces">Choose buyer workspace</a><button className="button button-secondary" type="button" onClick={() => { setSearch(""); setQuery(""); onCategory("all"); }}>Clear filters</button></div>}
@@ -262,12 +263,12 @@ function BuyingGuide() {
   </section>;
 }
 
-function Suppliers({ category, liveCategories }: { category: CategoryKey | "all"; liveCategories: Category[] }) {
+function Suppliers({ category, liveCategories, categoriesLoading }: { category: CategoryKey | "all"; liveCategories: Category[]; categoriesLoading: boolean }) {
   const id = categoryId(liveCategories, category);
   const read = useHomeRead<Page<Supplier>>(liveCategories.length && (category === "all" || id) ? `/suppliers?page=1&limit=2${id ? `&category_id=${encodeURIComponent(id)}` : ""}` : null);
   return <section className="suppliers-section section container" id="suppliers" aria-labelledby="suppliers-heading">
     <div className="section-heading"><h2 id="suppliers-heading">Good business.<br />Real conversations.</h2><p>Get to know the people behind the products.<br className="desktop-break" /> {id ? `Suppliers in ${liveCategories.find(item => item.id === id)?.name}.` : "Explore published supplier profiles."}</p></div>
-    <HomeReadStatus read={read} empty={read.data && !read.data.items.length ? "No published suppliers in this category. Try another category." : !liveCategories.length ? "Supplier categories are unavailable." : undefined} />
+    <HomeReadStatus read={{ ...read, loading: categoriesLoading || read.loading }} empty={read.data && !read.data.items.length ? "No published suppliers in this category. Try another category." : !liveCategories.length ? "Supplier categories are unavailable." : undefined} />
     <div className="supplier-grid">
       {(read.data?.items ?? []).map(supplier => <article className="supplier-card" key={supplier.company_id}><div className="supplier-card-top"><div className="supplier-monogram" aria-hidden="true">{supplier.public_name.split(/\s+/).slice(0, 2).map(word => word[0]).join("").toLowerCase()}</div><span className="supplier-demo-label">Catalogue supplier</span></div><h3>{supplier.public_name}</h3><p>{supplier.description}</p><div className="supplier-card-bottom"><span>{supplier.category_ids.map(value => liveCategories.find(item => item.id === value)?.name).filter(Boolean).join(", ")}</span><a className="text-button" href={`/suppliers/${encodeURIComponent(supplier.company_id)}`}>View products<Icon name="arrow" /></a></div></article>)}
     </div>
@@ -310,12 +311,12 @@ export function Homepage() {
     <div id="top" />
     <Header />
     <main id="main">
-      <Hero onDetails={setSelectedProduct} liveCategories={liveCategories} />
+      <Hero onDetails={setSelectedProduct} liveCategories={liveCategories} categoriesLoading={categoryRead.loading} />
       <Categories onSelect={setCategory} />
       <div className="container"><HomeReadStatus read={categoryRead} /></div>
-      <Catalogue category={category} onCategory={setCategory} onDetails={setSelectedProduct} liveCategories={liveCategories} />
+      <Catalogue category={category} onCategory={setCategory} onDetails={setSelectedProduct} liveCategories={liveCategories} categoriesLoading={categoryRead.loading} />
       <BuyingGuide />
-      <Suppliers category={category} liveCategories={liveCategories} />
+      <Suppliers category={category} liveCategories={liveCategories} categoriesLoading={categoryRead.loading} />
     </main>
     <Footer />
     <ProductDetails product={selectedProduct} onClose={() => setSelectedProduct(null)} liveCategories={liveCategories} />

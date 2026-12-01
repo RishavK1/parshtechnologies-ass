@@ -53,8 +53,7 @@ test("each pooled transaction clears buyer scope before user work", async () => 
   await transaction(pool, actor.id, async () => { calls.push("work"); });
   assert.deepEqual(calls, [
     "BEGIN",
-    "SELECT set_config('request.jwt.claims', $1, true)",
-    "SELECT set_config('request.buyer_company_id', '', true)",
+    "SELECT set_config('request.jwt.claims', $1, true), set_config('request.buyer_company_id', '', true)",
     "work", "COMMIT", "release",
   ]);
 });
