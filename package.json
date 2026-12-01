@@ -3,15 +3,22 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18.0" },
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "dev": "NEXT_TELEMETRY_DISABLED=1 next dev --webpack --hostname 127.0.0.1",
     "build": "NEXT_TELEMETRY_DISABLED=1 next build --webpack",
     "start": "NEXT_TELEMETRY_DISABLED=1 next start",
     "dev:api": "node --env-file=.env.local scripts/serve.ts",
+    "dev:hosted": "NEXT_TELEMETRY_DISABLED=1 node --env-file=.env.supabase.local node_modules/next/dist/bin/next dev --webpack --hostname 127.0.0.1",
+    "start:hosted": "NEXT_TELEMETRY_DISABLED=1 node --env-file=.env.supabase.local node_modules/next/dist/bin/next start --hostname 127.0.0.1",
     "db:migrate": "node --env-file=.env.local scripts/migrate.ts",
     "db:seed": "node --env-file=.env.local scripts/seed.ts",
+    "db:seed:hosted": "node --env-file=.env.supabase.local scripts/seed-hosted-catalogue.ts",
     "typecheck": "tsc --noEmit",
+    "test:hosted": "node --env-file=.env.supabase.local --test tests/hosted.integration.ts",
+    "test:hosted:http": "node --env-file=.env.supabase.local --test tests/hosted-http.integration.ts",
     "db:test:setup": "node --env-file=.env.local scripts/setup-test-database.ts",
     "jobs:run": "node --env-file=.env.local scripts/run-worker.ts",
     "test": "node --env-file=.env.local --env-file=.env.test.local --test --test-concurrency=1 tests/*.test.ts"
@@ -21,6 +28,7 @@
     "csv-parse": "7.0.3",
     "csv-stringify": "6.9.0",
     "next": "16.4.6",
+    "nodemailer": "10.6.2",
     "pdf-lib": "1.17.1",
     "pg": "8.23.1",
     "react": "19.3.1",

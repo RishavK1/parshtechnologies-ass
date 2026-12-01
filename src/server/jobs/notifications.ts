@@ -1,6 +1,6 @@
 import type { Db } from "../database.ts";
 
-export function notificationText(kind: string, reference: string) {
+export function notificationText(kind: string, reference: string, realEmail = false) {
   const labels: Record<string, string> = {
     "rfq.submitted": "New request for quotation", "offer.created": "New supplier offer",
     "offer.accepted": "Offer accepted", "order.confirmed": "Order confirmed", "order.packed": "Order packed",
@@ -9,7 +9,8 @@ export function notificationText(kind: string, reference: string) {
   };
   const label = labels[kind];
   if (!label) return null;
-  return { subject: `PT Market: ${label}`, body: `${label}.\nReference: ${reference}\nSign in to PT Market to view the details.\nDEMO: recorded locally, not delivered by email.` };
+  return { subject: `PT Market: ${label}`, body: `${label}.\nReference: ${reference}\nSign in to PT Market to view the details.\n${
+    realEmail ? "Assignment demonstration. Gateway payments use test mode; no real money moves." : "DEMO: recorded locally, not delivered by email."}` };
 }
 
 export async function recipients(db: Db, event: { kind: string; entity_id: string; payload: Record<string, unknown> }): Promise<string[]> {

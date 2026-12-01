@@ -2,8 +2,16 @@ import { timingSafeEqual } from "node:crypto";
 import type { Config } from "./config.ts";
 import type { Db } from "./database.ts";
 import { ApiError, requireValue } from "./shared/errors.ts";
+import { supabaseIdentity } from "./supabase/auth.ts";
 
 export type Actor = { id: string; status: string; isAdmin: boolean };
+
+export async function readIdentity(request: Request, config: Config): Promise<{ id: string; sessionId?: string } | null> {
+  if (!request.headers.has("authorization")) return null;
+  if (config.authMode === "supabase") return supabaseIdentity(request, config);
+  const id = readLocalIdentity(request, config);
+  return id ? { id } : null;
+}
 
 export function readLocalIdentity(request: Request, config: Config): string | null {
   const authorization = request.headers.get("authorization");
@@ -54,5 +62,15 @@ export async function supplierCompany(db: Db, actor: Actor | null, companyId: st
   const company = await companyAccess(db, actor, companyId, true);
   requireValue(company.kind === "supplier", 403, "SUPPLIER_REQUIRED", "Use a supplier company.");
   requireValue(!approved || company.verification_status === "approved", 403, "VERIFICATION_REQUIRED", "Supplier approval is required.");
+  return company;
+}
+
+// Selecting a workspace never grants membership, even to an administrator.
+// RLS independently checks the selected buyer's live membership and status.
+export async function buyerCatalogueCompany(db: Db, actor: Actor | null, companyId: string) {
+  const company = await companyAccess(db, actor, companyId);
+  requireValue(company.member_role, 404, "NOT_FOUND", "Company not found.");
+  requireValue(company.kind === "buyer", 422, "BUYER_REQUIRED", "Select a buyer company.");
+  await db.query("SELECT set_config('request.buyer_company_id', $1, true)", [companyId]);
   return company;
 }

@@ -23,7 +23,7 @@ export const accountRoutes: Route[] = [
   route("GET", "/me", "signed-in", "Current profile and memberships", async ctx => {
     const actor = signedIn(ctx.actor);
     const profile = await one(ctx.db, "SELECT id,display_name,status,created_at FROM market.profiles WHERE id=$1", [actor.id]);
-    const memberships = await ctx.db.query(`SELECT m.id,m.company_id,m.role,c.name,c.kind,c.verification_status
+    const memberships = await ctx.db.query(`SELECT m.id,m.company_id,m.role,c.name,c.kind,c.verification_status,c.status AS company_status
       FROM market.memberships m JOIN market.companies c ON c.id=m.company_id WHERE m.user_id=$1 ORDER BY c.created_at,m.id`, [actor.id]);
     return { ...profile, is_admin: actor.isAdmin, memberships: memberships.rows };
   }),
@@ -174,6 +174,24 @@ export const accountRoutes: Route[] = [
     const state = parse(z.enum(["pending", "approved", "rejected", "changes_requested"]).optional(), ctx.query.state);
     return paginate(ctx.db, `SELECT v.*,c.name,c.kind FROM market.verifications v JOIN market.companies c ON c.id=v.company_id
       WHERE ($1::text IS NULL OR v.state=$1) ORDER BY v.submitted_at,v.id`, [state ?? null], ctx.query);
+  }),
+  route("GET", "/companies/:companyId/verifications/:verificationId", "company-member", "Own verification evidence and review detail", async ctx => {
+    const companyId = param(ctx, "companyId");
+    await companyAccess(ctx.db, ctx.actor, companyId);
+    const submission = await one(ctx.db, "SELECT * FROM market.verifications WHERE id=$1 AND company_id=$2", [param(ctx, "verificationId"), companyId]);
+    const files = (await ctx.db.query(`SELECT f.id,f.filename,f.mime_type,f.state,f.expected_size
+      FROM market.verification_files v JOIN market.files f ON f.id=v.file_id
+      WHERE v.verification_id=$1 AND f.company_id=$2 ORDER BY f.id`, [submission.id, companyId])).rows;
+    return { ...submission, files };
+  }),
+  route("GET", "/admin/verifications/:verificationId", "admin", "Review submitted company evidence", async ctx => {
+    adminOnly(ctx.actor);
+    const submission = await one(ctx.db, `SELECT v.*,c.name,c.kind,c.tax_id,c.status AS company_status
+      FROM market.verifications v JOIN market.companies c ON c.id=v.company_id WHERE v.id=$1`, [param(ctx, "verificationId")]);
+    const files = (await ctx.db.query(`SELECT f.id,f.filename,f.mime_type,f.state,f.expected_size
+      FROM market.verification_files v JOIN market.files f ON f.id=v.file_id
+      WHERE v.verification_id=$1 AND f.company_id=$2 ORDER BY f.id`, [submission.id, submission.company_id])).rows;
+    return { ...submission, files };
   }),
   route("POST", "/admin/verifications/:verificationId/decision", "admin", "Review verification", async ctx => {
     const actor = adminOnly(ctx.actor);

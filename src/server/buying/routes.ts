@@ -30,7 +30,11 @@ async function ownedList(ctx: Context, listId: string) {
 
 export const buyingRoutes: Route[] = [
   route("GET", "/saved-lists", "buyer-member", "Company saved lists", async ctx => {
-    const buyerId = companyId(ctx); await buyerAccess(ctx, buyerId);
+    const filters = parse(z.object({ company_id: id.optional(), buyer_id: id.optional() })
+      .refine(value => Boolean(value.company_id || value.buyer_id), "Select a buyer company.")
+      .refine(value => !value.company_id || !value.buyer_id || value.company_id === value.buyer_id,
+        "Buyer and company scopes must match."), ctx.query);
+    const buyerId = (filters.company_id ?? filters.buyer_id)!; await buyerAccess(ctx, buyerId);
     return paginate(ctx.db, "SELECT * FROM market.saved_lists WHERE buyer_id=$1 ORDER BY created_at,id", [buyerId], ctx.query);
   }),
   route("POST", "/saved-lists", "buyer-member", "Create product/supplier shortlist", async ctx => {
@@ -77,6 +81,8 @@ export const buyingRoutes: Route[] = [
   route("PATCH", "/cart/items/:itemId", "buyer-member", "Update cart quantity/configuration", async ctx => {
     signedIn(ctx.actor);
     const item = await one(ctx.db, "SELECT * FROM market.cart_items WHERE id=$1 FOR UPDATE", [param(ctx, "itemId")]);
+    const own = await one(ctx.db, "SELECT buyer_id FROM market.carts WHERE id=$1", [item.cart_id]);
+    await buyerAccess(ctx, own.buyer_id);
     const body = await ctx.body(z.object({ quantity: positiveDecimal, configuration: attributes.optional() }).strict());
     const line = { product_id: item.product_id, quantity: body.quantity, configuration: body.configuration ?? item.configuration };
     await priceLine(ctx, line);

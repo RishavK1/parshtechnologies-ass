@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { route } from "../http/router.ts";
 import type { Context, Route } from "../http/router.ts";
-import { signedIn, supplierCompany } from "../auth.ts";
+import { companyAccess, signedIn, supplierCompany } from "../auth.ts";
 import { buyerAccess, companyId, event, hash, hideFinancials, partyAccess, scopedOrder } from "../commerce/shared.ts";
 import { priceLine, linesInput } from "../commerce/prices.ts";
 import type { LineSnapshot } from "../commerce/prices.ts";
@@ -42,22 +42,24 @@ export const orderRoutes: Route[] = [
     signedIn(ctx.actor);
     const filters = parse(z.object({
       status: z.enum(["order", "packed", "shipped", "delivered", "settled", "cancelled"]).optional(),
-      buyer_id: id.optional(), supplier_id: id.optional(), category_id: id.optional(),
+      company_id: id.optional(), buyer_id: id.optional(), supplier_id: id.optional(), category_id: id.optional(),
       date_from: dateTime.optional(), date_to: dateTime.optional(), archived: z.enum(["true", "false"]).optional(),
     }), ctx.query);
     requireValue(!filters.date_from || !filters.date_to || Date.parse(filters.date_from) <= Date.parse(filters.date_to), 422, "DATE_RANGE", "Start date must not follow end date.");
+    const company = filters.company_id ? await companyAccess(ctx.db, ctx.actor, filters.company_id) : null;
     const results = await paginate(ctx.db, `SELECT o.* FROM market.orders o
       WHERE ($1::text IS NULL OR o.state=$1) AND ($2::uuid IS NULL OR buyer_id=$2) AND ($3::uuid IS NULL OR supplier_id=$3)
       AND ($4::uuid IS NULL OR EXISTS(SELECT 1 FROM market.order_items i WHERE i.order_id=o.id AND i.category_id=$4))
       AND ($5::timestamptz IS NULL OR created_at>=$5) AND ($6::timestamptz IS NULL OR created_at<=$6)
-      AND ($7::boolean IS NULL OR archived=$7) ORDER BY created_at DESC,id`,
+      AND ($7::boolean IS NULL OR archived=$7)
+      AND ($8::uuid IS NULL OR buyer_id=$8 OR supplier_id=$8) ORDER BY created_at DESC,id`,
     [filters.status ?? null, filters.buyer_id ?? null, filters.supplier_id ?? null, filters.category_id ?? null,
-      filters.date_from ?? null, filters.date_to ?? null, filters.archived ?? null], ctx.query);
+      filters.date_from ?? null, filters.date_to ?? null, filters.archived ?? null, company?.id ?? null], ctx.query);
     // Never infer supplier rights from a requested supplier_id filter.
     for (let i = 0; i < results.items.length; i++) {
       const row = results.items[i];
       const side = await partyAccess(ctx, row.buyer_id, row.supplier_id);
-      if (side === "buyer") results.items[i] = hideFinancials(row);
+      if (side === "buyer" || company?.kind === "buyer") results.items[i] = hideFinancials(row);
     }
     return results;
   }),

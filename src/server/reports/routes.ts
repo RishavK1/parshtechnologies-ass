@@ -89,7 +89,7 @@ export const reportRoutes: Route[] = [
       (SELECT count(*)::integer FROM market.documents WHERE state IN ('pending','failed')) AS pending_documents,
       (SELECT count(*)::integer FROM market.event_failures WHERE attempts>=3) AS failed_events,
       (SELECT count(*)::integer FROM market.payment_reconciliations WHERE state='open') AS payment_reconciliations`);
-    return { ...counts, email_delivery: "recorded_only", metrics: await overview(ctx, false) };
+    return { ...counts, email_delivery: ctx.config.smtp ? "smtp_acceptance_tracked" : "recorded_only", metrics: await overview(ctx, false) };
   }),
   route("GET", "/supplier/dashboard", "supplier-owner", "Own RFQ, order and document readiness", async ctx => {
     const input = await scope(ctx, true);

@@ -9,6 +9,7 @@ export type ProviderPayment = {
 export interface PaymentProvider {
   kind: "local-test" | "razorpay";
   createOrder(receipt: string, amount: string, currency: string): Promise<{ id: string }>;
+  findOrder?(receipt: string, amount: string, currency: string): Promise<{ id: string } | null>;
   getPayment(orderId: string, paymentId: string): Promise<ProviderPayment>;
   verifyCallback(orderId: string, paymentId: string, signature: string): void;
   verifyWebhook(raw: Uint8Array, signature: string): void;

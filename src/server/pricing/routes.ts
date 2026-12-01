@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { adminOnly, companyAccess } from "../auth.ts";
+import { adminOnly, buyerCatalogueCompany } from "../auth.ts";
 import { route } from "../http/router.ts";
 import type { Route } from "../http/router.ts";
 import { validateConfiguration, configurationKey } from "../catalogue/configuration.ts";
@@ -29,8 +29,7 @@ export const pricingRoutes: Route[] = [
     }).strict());
     let taxDisplay = "exclusive";
     if (body.buyer_company_id) {
-      const company = await companyAccess(ctx.db, ctx.actor, body.buyer_company_id);
-      requireValue(company.kind === "buyer", 422, "BUYER_REQUIRED", "Select a buyer company.");
+      const company = await buyerCatalogueCompany(ctx.db, ctx.actor, body.buyer_company_id);
       taxDisplay = company.tax_display;
     }
     const product = await one(ctx.db, `SELECT p.* FROM market.products p JOIN market.categories c ON c.id=p.category_id

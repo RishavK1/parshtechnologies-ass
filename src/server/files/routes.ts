@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { companyAccess, signedIn } from "../auth.ts";
+import { buyerCatalogueCompany, companyAccess, signedIn } from "../auth.ts";
 import { route, readBytes } from "../http/router.ts";
 import type { Route } from "../http/router.ts";
 import { audit } from "../shared/audit.ts";
-import { requireValue } from "../shared/errors.ts";
+import { parse, requireValue } from "../shared/errors.ts";
 import { one, param } from "../shared/queries.ts";
 import { id } from "../shared/validation.ts";
-import { checkContent, localStorage } from "./storage.ts";
+import { checkContent, fileStorage } from "./storage.ts";
 
 const types = {
   "application/pdf": [".pdf"],
@@ -27,24 +27,27 @@ export const fileRoutes: Route[] = [
       mime_type: z.enum(Object.keys(types) as [keyof typeof types, ...(keyof typeof types)[]]),
       size: z.number().int().min(12).max(10 * 1024 * 1024),
     }).strict());
+    requireValue(body.size <= (process.env.VERCEL ? 4 * 1024 * 1024 : 10 * 1024 * 1024),
+      413, "BODY_TOO_LARGE", "Deployment uploads are limited to 4 MiB; use a smaller file.");
     await companyAccess(ctx.db, actor, body.company_id, true);
     const extensions: readonly string[] = types[body.mime_type];
     requireValue(extensions.some(extension => body.filename.toLowerCase().endsWith(extension)), 422, "FILE_EXTENSION", "The filename extension must match the content type.");
     requireValue(body.purpose !== "product_image" || body.mime_type.startsWith("image/"), 422, "IMAGE_REQUIRED", "Product images must be PNG, JPEG or WebP.");
     const file = await one(ctx.db, `INSERT INTO market.files(company_id,uploaded_by,filename,purpose,mime_type,expected_size)
       VALUES($1,$2,$3,$4,$5,$6) RETURNING id,state`, [body.company_id, actor.id, body.filename, body.purpose, body.mime_type, body.size]);
-    return { ...file, upload_method: "PUT", upload_path: `/api/v1/files/${file.id}/content`, storage: "local-development" };
+    return { ...file, upload_method: "PUT", upload_path: `/api/v1/files/${file.id}/content`,
+      storage: ctx.config.authMode === "supabase" ? "supabase-private" : "local-development" };
   }),
-  route("PUT", "/files/:fileId/content", "company-owner", "Upload file bytes to isolated development storage", async ctx => {
+  route("PUT", "/files/:fileId/content", "company-owner", "Upload validated bytes to private storage", async ctx => {
     const fileId = param(ctx, "fileId");
     const file = await one(ctx.db, "SELECT * FROM market.files WHERE id=$1 FOR UPDATE", [fileId]);
     await companyAccess(ctx.db, ctx.actor, file.company_id, true);
     requireValue(["pending", "uploaded"].includes(file.state), 409, "UPLOAD_STATE", "This upload is closed.");
     requireValue(ctx.request.headers.get("content-type")?.split(";")[0] === file.mime_type, 415, "CONTENT_TYPE", "Use the declared content type.");
-    const bytes = await readBytes(ctx.request, 10 * 1024 * 1024);
+    const bytes = await readBytes(ctx.request, process.env.VERCEL ? 4 * 1024 * 1024 : 10 * 1024 * 1024);
     requireValue(bytes.length === file.expected_size, 422, "FILE_SIZE", "Uploaded size does not match the upload intent.");
     checkContent(bytes, file.mime_type);
-    const hash = await localStorage(ctx.config).put(fileId, bytes);
+    const hash = await fileStorage(ctx.config).put(fileId, bytes, file.mime_type);
     await ctx.db.query("UPDATE market.files SET state='uploaded',sha256=$2 WHERE id=$1", [fileId, hash]);
     return { id: fileId, state: "uploaded" };
   }),
@@ -53,7 +56,7 @@ export const fileRoutes: Route[] = [
     const file = await one(ctx.db, "SELECT * FROM market.files WHERE id=$1 FOR UPDATE", [fileId]);
     await companyAccess(ctx.db, ctx.actor, file.company_id, true);
     requireValue(["uploaded", "ready"].includes(file.state), 409, "FILE_NOT_UPLOADED", "Upload bytes before confirming.");
-    const bytes = await localStorage(ctx.config).get(fileId);
+    const bytes = await fileStorage(ctx.config).get(fileId);
     requireValue(bytes.length === file.expected_size, 409, "FILE_CORRUPT", "Stored size does not match.");
     requireValue(createHash("sha256").update(bytes).digest("hex") === file.sha256, 409, "FILE_CORRUPT", "Stored checksum does not match.");
     checkContent(bytes, file.mime_type);
@@ -62,10 +65,12 @@ export const fileRoutes: Route[] = [
   }),
   route("GET", "/files/:fileId/download", "owner/admin or explicitly public product asset", "Authorised file download", async ctx => {
     const fileId = param(ctx, "fileId");
+    const buyerId = parse(id.optional(), ctx.query.buyer_company_id);
+    if (buyerId) await buyerCatalogueCompany(ctx.db, ctx.actor, buyerId);
     const file = await one(ctx.db, "SELECT * FROM market.files WHERE id=$1 AND state='ready'", [fileId]);
     const publicFile = await one(ctx.db, "SELECT market_private.public_file($1) OR market_private.rfq_file_access($1) AS allowed", [fileId]);
     if (!publicFile.allowed) await companyAccess(ctx.db, ctx.actor, file.company_id);
-    const bytes = await localStorage(ctx.config).get(fileId);
+    const bytes = await fileStorage(ctx.config).get(fileId);
     requireValue(createHash("sha256").update(bytes).digest("hex") === file.sha256, 409, "FILE_CORRUPT", "Stored checksum does not match.");
     return new Response(new Uint8Array(bytes), { headers: {
       "content-type": file.mime_type,

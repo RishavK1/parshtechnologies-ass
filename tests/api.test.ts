@@ -222,6 +222,16 @@ test("file upload, confirmation, verification and review lifecycle", async () =>
   assert.equal((await request(app, "POST", `/companies/${companyId}/verifications`, "buyer", { file_ids: [fileId] })).error.code, "VERIFICATION_STATE");
   assert.equal((await request(app, "GET", `/companies/${companyId}/verifications`, "buyer")).data.total, 1);
   assert.equal((await request(app, "GET", "/admin/verifications?state=pending", "admin")).status, 200);
+  const evidence = await request(app, "GET", `/admin/verifications/${verificationId}`, "admin");
+  assert.equal(evidence.status, 200);
+  assert.equal(evidence.data.files[0].id, fileId);
+  assert.equal(evidence.data.files[0].filename, "business.pdf");
+  assert.equal(evidence.data.files[0].storage_path, undefined);
+  assert.equal((await request(app, "GET", `/admin/verifications/${verificationId}`, "buyer")).status, 403);
+  const ownEvidence = await request(app, "GET", `/companies/${companyId}/verifications/${verificationId}`, "buyer");
+  assert.equal(ownEvidence.status, 200);
+  assert.equal(ownEvidence.data.files[0].id, fileId);
+  assert.equal((await request(app, "GET", `/companies/${access.companies.supplier}/verifications/${verificationId}`, "supplier")).status, 404);
   assert.equal((await request(app, "POST", `/admin/verifications/${verificationId}/decision`, "buyer", { decision: "approved", note: "No access" })).status, 403);
   assert.equal((await request(app, "POST", `/admin/verifications/${verificationId}/decision`, "admin", { decision: "changes_requested", note: "Please update the document" })).status, 200);
   assert.equal((await request(app, "POST", `/admin/verifications/${verificationId}/decision`, "admin", { decision: "approved", note: "Duplicate review" })).error.code, "ALREADY_REVIEWED");

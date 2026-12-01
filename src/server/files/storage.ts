@@ -3,11 +3,27 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import type { Config } from "../config.ts";
 import { ApiError, requireValue } from "../shared/errors.ts";
+import { cloudStorage } from "../supabase/storage.ts";
+import { supabaseConfig } from "../supabase/client.ts";
 
 export interface FileStorage {
-  put(id: string, bytes: Uint8Array): Promise<string>;
+  put(id: string, bytes: Uint8Array, mime?: string): Promise<string>;
   get(id: string): Promise<Buffer>;
   remove(id: string): Promise<void>;
+}
+
+export function fileStorage(config: Config): FileStorage {
+  if (config.authMode !== "supabase") return localStorage(config);
+  const cloud = cloudStorage(config, supabaseConfig(config).filesBucket);
+  function key(id: string) {
+    requireValue(/^[a-f0-9-]{36}$/.test(id), 422, "INVALID_FILE_ID", "Invalid storage identifier.");
+    return `${id}.bin`;
+  }
+  return {
+    put: async (id, bytes, mime) => cloud.put(key(id), bytes, mime),
+    get: async id => cloud.get(key(id)),
+    remove: async id => cloud.remove(key(id)),
+  };
 }
 
 export function localStorage(config: Config): FileStorage {

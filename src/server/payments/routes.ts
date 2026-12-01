@@ -72,12 +72,30 @@ export const paymentRoutes: Route[] = [
       attempt = await one(ctx.db, `INSERT INTO market.payment_attempts(id,checkout_id,provider_order_id,amount)
         VALUES($1,$2,$3,$4) RETURNING *`, [paymentId, row.id, `pending_${paymentId}`, row.snapshot.total]);
     }
+    if (!attempt.provider_order_id.startsWith("pending_")) return {
+      payment_attempt_id: attempt.id, checkout_id: row.id, provider_order_id: attempt.provider_order_id,
+      amount: row.snapshot.total, currency: "INR", mode: adapter.kind,
+      ...(ctx.config.razorpay ? { key_id: ctx.config.razorpay.keyId } : {}),
+    };
     const attemptId = attempt.id as string;
     // Commit the intent first. Provider timeout leaves a durable retriable intent.
     ctx.afterCommit(async () => {
       let created: { id: string };
       try {
-        created = await callProvider(() => adapter.createOrder(attemptId, row.snapshot.total, "INR"));
+        if (adapter.kind === "razorpay") {
+          // Serialise the start flag before any external call, across processes.
+          const first = await ctx.withTransaction(async db => {
+            const latest = await one(db, "SELECT * FROM market.payment_attempts WHERE id=$1 FOR UPDATE", [attemptId]);
+            if (latest.provider_creation_started_at) return false;
+            await db.query("UPDATE market.payment_attempts SET provider_creation_started_at=now() WHERE id=$1", [attemptId]);
+            return true;
+          });
+          if (!first) {
+            const found = await callProvider(() => adapter.findOrder!(attemptId, row.snapshot.total, "INR"));
+            requireValue(found, 409, "PAYMENT_INITIATION_UNCERTAIN", "Payment creation is in progress or uncertain. Reconcile the existing receipt; do not create a new order.");
+            created = found;
+          } else created = await callProvider(() => adapter.createOrder(attemptId, row.snapshot.total, "INR"));
+        } else created = await callProvider(() => adapter.createOrder(attemptId, row.snapshot.total, "INR"));
       } catch (error) {
         await ctx.withTransaction(db => db.query("SELECT market_private.reconcile_payment($1,$2)",
           [row.id, `Provider order initiation uncertain for receipt ${attemptId}; reconcile before settlement`]));
@@ -89,7 +107,8 @@ export const paymentRoutes: Route[] = [
           409, "PROVIDER_ORDER_CONFLICT", "Provider returned inconsistent order identity; reconcile before retrying.");
         await db.query("UPDATE market.payment_attempts SET provider_order_id=$2 WHERE id=$1", [attemptId, created.id]);
         return { payment_attempt_id: attemptId, checkout_id: row.id, provider_order_id: created.id,
-          amount: row.snapshot.total, currency: "INR", mode: adapter.kind };
+          amount: row.snapshot.total, currency: "INR", mode: adapter.kind,
+          ...(ctx.config.razorpay ? { key_id: ctx.config.razorpay.keyId } : {}) };
       });
     });
     return { state: "initiating", payment_attempt_id: attemptId };

@@ -17,15 +17,17 @@ import { documentRoutes } from "./documents/routes.ts";
 import { importRoutes } from "./imports/routes.ts";
 import { jobRoutes } from "./jobs/routes.ts";
 import { reportRoutes } from "./reports/routes.ts";
+import { authRoutes } from "./supabase/routes.ts";
+import { createRazorpayProvider } from "./payments/razorpay.ts";
 
-export const routes = [
-  ...accountRoutes, ...catalogueRoutes, ...pricingRoutes, ...fileRoutes,
-  ...buyingRoutes, ...rfqRoutes, ...checkoutRoutes, ...paymentRoutes,
-  ...orderRoutes, ...disputeRoutes, ...documentRoutes, ...importRoutes,
-  ...jobRoutes, ...reportRoutes,
-];
+export const phaseOneRoutes = [...accountRoutes, ...catalogueRoutes, ...pricingRoutes, ...fileRoutes];
+export const phaseTwoRoutes = [
+  ...buyingRoutes, ...rfqRoutes, ...checkoutRoutes, ...paymentRoutes, ...orderRoutes, ...disputeRoutes];
+export const phaseThreeRoutes = [...documentRoutes, ...importRoutes, ...jobRoutes, ...reportRoutes];
+export const routes = [...authRoutes, ...phaseOneRoutes, ...phaseTwoRoutes, ...phaseThreeRoutes];
 
 export function createApp(config: Config = readConfig()) {
+  if (config.razorpay && !config.paymentProvider) config = { ...config, paymentProvider: createRazorpayProvider(config.razorpay) };
   if (config.paymentSecret && !config.paymentProvider && config.environment !== "production" && process.env.NODE_ENV !== "production") {
     config = { ...config, paymentProvider: createLocalPaymentProvider(config.paymentSecret) };
   }

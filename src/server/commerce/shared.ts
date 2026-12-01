@@ -14,6 +14,9 @@ export async function buyerAccess(ctx: Context, buyerId: string, purchase = fals
   const actor = signedIn(ctx.actor);
   const company = await companyAccess(ctx.db, actor, buyerId);
   requireValue(company.kind === "buyer", 403, "BUYER_REQUIRED", "Use a buyer business.");
+  // The buyer ID came from the request or an authorised saved/cart/trade record.
+  // RLS still requires live buyer membership; this is transaction-local only.
+  await ctx.db.query("SELECT set_config('request.buyer_company_id', $1, true)", [buyerId]);
   if (purchase) {
     requireValue(company.verification_status === "approved", 403, "VERIFICATION_REQUIRED", "Buyer verification is required.");
     const approver = await ctx.db.query(`SELECT 1 FROM market.approvers a JOIN market.memberships m ON m.id=a.member_id

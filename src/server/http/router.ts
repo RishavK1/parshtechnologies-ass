@@ -1,12 +1,12 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import type pg from "pg";
 import type { z } from "zod";
 import type { Actor } from "../auth.ts";
-import { readActor, readLocalIdentity } from "../auth.ts";
+import { readActor, readIdentity } from "../auth.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../database.ts";
 import { transaction } from "../database.ts";
-import { ApiError, parse, safeError } from "../shared/errors.ts";
+import { ApiError, parse, requireValue, safeError } from "../shared/errors.ts";
 
 export type Context = {
   request: Request;
@@ -98,7 +98,32 @@ export function createHandler(pool: pg.Pool, config: Config, routes: Route[]) {
         return Response.json({ error: { code: "METHOD_NOT_ALLOWED", message: "Use an allowed method." }, requestId },
           { status: 405, headers: { ...headers, allow: candidates.map(candidate => candidate.item.method).join(", ") } });
       }
-      const userId = readLocalIdentity(request, config);
+      if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+        const origin = request.headers.get("origin");
+        requireValue(!origin || origin === url.origin, 403, "ORIGIN_REJECTED", "Use the application's own origin.");
+      }
+      // Bound unauthenticated provider work before attempting JWT verification.
+      // Supabase adds its own Auth limits; distributed application limits belong at deployment.
+      const preflightKey = selected.item.access === "auth-public" ? "preflight:auth" : "preflight:api";
+      const preflightNow = Date.now();
+      let preflight = windows.get(preflightKey);
+      if (!preflight || preflightNow - preflight.starts > 60000) {
+        preflight = { starts: preflightNow, count: 0 };
+        windows.set(preflightKey, preflight);
+      }
+      if (++preflight.count > (config.environment === "test" ? 10000 : preflightKey === "preflight:auth" ? 60 : 2000)) {
+        throw new ApiError(429, "RATE_LIMITED", "Too many requests. Please wait a minute.");
+      }
+      const identity = selected.item.access === "auth-public" ? null : await readIdentity(request, config);
+      const userId = identity?.id ?? null;
+      if (config.authMode === "supabase") {
+        // Vercel overwrites x-vercel-forwarded-for; never use arbitrary caller role headers.
+        const address = process.env.VERCEL ? request.headers.get("x-vercel-forwarded-for")?.split(",")[0].trim() : "local";
+        const bucket = createHash("sha256").update(`${selected.item.access === "auth-public" ? "auth" : "api"}:${userId ?? address ?? "public"}`).digest("hex");
+        const limit = await pool.query("SELECT market_private.take_rate_limit($1,$2) AS allowed",
+          [bucket, selected.item.access === "auth-public" ? 30 : 300]);
+        requireValue(limit.rows[0]?.allowed, 429, "RATE_LIMITED", "Too many requests. Please wait a minute.");
+      }
       const key = userId ?? "public";
       const now = Date.now();
       if (windows.size > 10000) for (const [key, value] of windows) if (now - value.starts > 60000) windows.delete(key);
@@ -114,6 +139,10 @@ export function createHandler(pool: pg.Pool, config: Config, routes: Route[]) {
       }
       const afterCommit: (() => Promise<unknown>)[] = [];
       let result = await transaction(pool, userId, async db => {
+        if (identity?.sessionId) {
+          const session = await db.query("SELECT market_private.active_auth_session($1) AS active", [identity.sessionId]);
+          requireValue(session.rows[0]?.active, 401, "INVALID_SESSION", "The session has ended. Sign in again.");
+        }
         const actor = await readActor(db, userId);
         let bodyRead = false;
         return selected.item.handler({

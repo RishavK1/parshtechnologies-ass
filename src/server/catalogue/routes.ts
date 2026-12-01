@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
-import { adminOnly, supplierCompany } from "../auth.ts";
+import { adminOnly, buyerCatalogueCompany, supplierCompany } from "../auth.ts";
 import { route } from "../http/router.ts";
 import type { Route } from "../http/router.ts";
 import { audit } from "../shared/audit.ts";
@@ -77,9 +77,10 @@ export const catalogueRoutes: Route[] = [
   }),
   route("GET", "/products", "public/buyer; supplier-own", "Search/filter published products", async ctx => {
     const filters = parse(z.object({
-      category_id: id.optional(), supplier_id: id.optional(), q: z.string().trim().min(1).max(100).optional(),
+      category_id: id.optional(), supplier_id: id.optional(), buyer_company_id: id.optional(), q: z.string().trim().min(1).max(100).optional(),
       attributes: z.string().max(5000).optional(),
     }), ctx.query);
+    if (filters.buyer_company_id) await buyerCatalogueCompany(ctx.db, ctx.actor, filters.buyer_company_id);
     let selection: Record<string, string> = {};
     if (filters.attributes) {
       let raw: unknown;
@@ -99,6 +100,8 @@ export const catalogueRoutes: Route[] = [
   }),
   route("GET", "/products/:productId", "public/buyer; supplier-own", "Published configured product", async ctx => {
     const productId = param(ctx, "productId");
+    const buyerId = parse(id.optional(), ctx.query.buyer_company_id);
+    if (buyerId) await buyerCatalogueCompany(ctx.db, ctx.actor, buyerId);
     const product = await one(ctx.db, `SELECT ${publicProductFields} FROM market.products p JOIN market.categories c ON c.id=p.category_id
       WHERE p.id=$1 AND p.state='published' AND c.active AND market_private.supplier_live(p.supplier_id)`, [productId]);
     const schema = await one(ctx.db, "SELECT id,version,definitions FROM market.attribute_schemas WHERE id=$1", [product.schema_id]);

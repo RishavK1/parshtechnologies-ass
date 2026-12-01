@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 // fontkit's Indic shaping code expects this reviewed generator runtime.
 import "regenerator-runtime/runtime.js";
 import { createHash } from "node:crypto";
@@ -21,7 +22,9 @@ export async function renderPdf(lines: string[], issuedAt: Date): Promise<Uint8A
   pdf.setModificationDate(issuedAt);
   const embedded: PDFFont[] = [];
   for (const [filename, expected] of fonts) {
-    const bytes = await readFile(new URL(`../../../assets/fonts/${filename}`, import.meta.url));
+    // Webpack replaces import.meta.url with the build machine's absolute source
+    // path. Use the deployed project root for explicitly traced runtime assets.
+    const bytes = await readFile(resolve(process.cwd(), "assets", "fonts", filename));
     requireValue(createHash("sha256").update(bytes).digest("hex") === expected, 503, "FONT_INTEGRITY", "Bundled font integrity check failed.");
     embedded.push(await pdf.embedFont(bytes, { subset: true }));
   }
