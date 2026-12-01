@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { z } from "zod";
 import { configuration, documentEligible, exactMoney, fundingAmount, money, nextStage, selectedReorder, validatedText } from "../src/components/phase2/orders/model.ts";
 import type { OrderState, ReorderPreview } from "../src/components/phase2/orders/model.ts";
 
@@ -130,4 +131,49 @@ test("order filters stay compact with a labelled secondary date disclosure and U
   assert.match(css, /width: min\(100%, 480px\)/);
   assert.match(css, /min-height: 44px/);
   assert.match(css, /@media \(max-width: 480px\)/);
+});
+
+test("business UUID validation matches the orders API identifier contract", () => {
+  const entry = readFileSync(new URL("../src/components/phase2/orders/index.tsx", import.meta.url), "utf8");
+  const pattern = entry.match(/const businessIdPattern = \/(.+)\/i;/);
+  assert.ok(pattern);
+  const validator = new RegExp(pattern[1], "i");
+  for (const value of [
+    "12345678-1234-4123-8123-123456789abc",
+    "ABCDEF12-1234-7123-ABCD-123456789ABC",
+    "00000000-0000-0000-0000-000000000000",
+    "ffffffff-ffff-ffff-ffff-ffffffffffff",
+    "", "Business name", "12345678-1234-0123-8123-123456789abc",
+    "12345678-1234-4123-7123-123456789abc",
+    "12345678-1234-4123-8123-123456789abc&status=settled",
+  ]) assert.equal(validator.test(value), z.uuid().safeParse(value).success, value);
+  assert.match(entry, /buyerId\.trim\(\)/);
+  assert.match(entry, /supplierId\.trim\(\)/);
+  assert.match(entry, /buyer && !businessIdPattern\.test\(buyer\)/);
+  assert.match(entry, /supplier && !businessIdPattern\.test\(supplier\)/);
+});
+
+test("secondary business filters preserve workspace scope, apply explicitly and reset pagination", () => {
+  const entry = readFileSync(new URL("../src/components/phase2/orders/index.tsx", import.meta.url), "utf8");
+  const api = readFileSync(new URL("../src/server/orders/routes.ts", import.meta.url), "utf8");
+  assert.match(api, /buyer_id: id\.optional\(\), supplier_id: id\.optional\(\)/);
+  assert.match(entry, /aria-expanded=\{businessesOpen\} aria-controls=\{businessesId\}/);
+  assert.match(entry, /id=\{businessesId\} hidden=\{!businessesOpen\}/);
+  assert.match(entry, /Advanced manual filters\. Enter business UUIDs, not names/);
+  assert.match(entry, /company\?\.kind !== "buyer" && <Field label="Buyer business UUID"/);
+  assert.match(entry, /company\?\.kind !== "supplier" && <Field label="Supplier business UUID"/);
+  assert.match(entry, /const buyer = company\?\.kind === "buyer" \? company\.company_id : appliedBusinesses\.buyer/);
+  assert.match(entry, /const supplier = company\?\.kind === "supplier" \? company\.company_id : appliedBusinesses\.supplier/);
+  assert.match(entry, /if \(buyer\) query\.set\("buyer_id", buyer\)/);
+  assert.match(entry, /if \(supplier\) query\.set\("supplier_id", supplier\)/);
+  assert.match(entry, /setAppliedBusinesses\(\{ buyer: buyer\.toLowerCase\(\), supplier: supplier\.toLowerCase\(\) \}\); setPage\(1\)/);
+  assert.match(entry, /setBuyerId\(""\); setSupplierId\(""\); setAppliedBusinesses\(\{ buyer: "", supplier: "" \}\)/);
+});
+
+test("orders recover to the last valid page only after a successful current read", () => {
+  const entry = readFileSync(new URL("../src/components/phase2/orders/index.tsx", import.meta.url), "utf8");
+  assert.match(entry, /if \(read\.loading \|\| read\.error \|\| !read\.data\) return/);
+  assert.match(entry, /const lastPage = Math\.max\(1, Math\.ceil\(read\.data\.total \/ read\.data\.limit\)\)/);
+  assert.match(entry, /if \(page > lastPage\) setPage\(lastPage\)/);
+  assert.match(entry, /\[read\.loading, read\.error, read\.data, page\]/);
 });

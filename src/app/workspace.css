@@ -102,7 +102,7 @@
 .table-lines { display: flex; flex-direction: column; gap: var(--space-1); }
 .table-lines small { color: var(--secondary); font-size: var(--text-sm); }
 .table-note { min-width: 200px; max-width: 360px; white-space: normal; overflow-wrap: anywhere; }
-.table-actions { display: flex; gap: var(--space-4); }
+.table-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .table-actions .text-button { color: var(--primary-ink); }
 .reference-id { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .table-pagination { border-top: 1px solid var(--outline); padding: var(--space-4) var(--space-6); display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); color: var(--secondary); font-size: var(--text-sm); }

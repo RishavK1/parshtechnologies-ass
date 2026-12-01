@@ -293,8 +293,8 @@ function ProductDetails({ product, onClose, liveCategories }: { product: Product
         <HomeReadStatus read={read} />
         {read.data && <><table className="detail-tiers"><caption>Listed quantity pricing, {read.data.tax_inclusive ? "including" : "excluding"} tax. Options may change prices.</caption><thead><tr><th scope="col">Quantity</th><th scope="col">Price per {product.unit}</th></tr></thead><tbody>{read.data.tiers.map(tier => <tr key={tier.min_quantity}><td>{Number(tier.min_quantity).toLocaleString("en-IN")}+</td><td>{money(tier.unit_price, read.data!.currency)}</td></tr>)}</tbody></table>
         <p className="detail-note">Minimum order {Number(read.data.rules.moq)} {product.unit}. Order in multiples of {Number(read.data.rules.pack_size)}. Configure your options and review server-calculated pricing before ordering. Delivery is confirmed in the supplier quotation.</p></>}
-        <a className="button button-primary" href={productPath(product)}>Configure and order<Icon name="arrow" /></a>
-        <button className="button button-secondary" type="button" onClick={onClose}>Back to browsing<Icon name="arrow" /></button>
+        <div className="product-dialog-actions"><a className="button button-primary" href={productPath(product)}>Configure and order<Icon name="arrow" /></a>
+        <button className="button button-secondary" type="button" onClick={onClose}>Back to browsing<Icon name="arrow" /></button></div>
       </div>
     </>}
   </dialog>;

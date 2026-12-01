@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { date, message } from "../../workspace/api";
 import type { Membership, Page, Profile } from "../../workspace/api";
 import { WorkspaceLink } from "../../workspace/navigation";
@@ -14,6 +14,8 @@ import { FrozenTerms, Pagination, ReadState, Select, TextArea, text, useApprover
 import "./orders.css";
 
 type Props = { company: Membership | undefined; profile: Profile; section: "orders" | "disputes" | "funding"; segments: string[] };
+
+const businessIdPattern = /^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/i;
 
 export function OrderScreens({ company, profile, section, segments }: Props) {
   return <div className="p2-orders-view"><OrderContent company={company} profile={profile} section={section} segments={segments} /></div>;
@@ -38,20 +40,33 @@ function OrderList({ company, base }: { company?: Membership; base: string }) {
   const [appliedDates, setAppliedDates] = useState({ from: "", to: "" });
   const [datesOpen, setDatesOpen] = useState(false);
   const datesId = useId();
-  const hasFilters = !!(status || archived || category || appliedDates.from || appliedDates.to || dateFrom || dateTo);
+  const [buyerId, setBuyerId] = useState(""), [supplierId, setSupplierId] = useState("");
+  const [appliedBusinesses, setAppliedBusinesses] = useState({ buyer: "", supplier: "" });
+  const [businessesOpen, setBusinessesOpen] = useState(false);
+  const businessesId = useId();
+  const hasFilters = !!(status || archived || category || appliedDates.from || appliedDates.to || dateFrom || dateTo || buyerId || supplierId || appliedBusinesses.buyer || appliedBusinesses.supplier);
   function clearFilters() {
     setStatus(""); setArchived(""); setCategory(""); setAppliedDates({ from: "", to: "" });
+    setBuyerId(""); setSupplierId(""); setAppliedBusinesses({ buyer: "", supplier: "" });
     setDateFrom(""); setDateTo(""); setPage(1);
   }
   const categories = useRead<{ id: string; name: string }[]>("/categories");
   const query = new URLSearchParams({ page: String(page), limit: "20" });
-  if (company) query.set(company.kind === "buyer" ? "buyer_id" : "supplier_id", company.company_id);
+  const buyer = company?.kind === "buyer" ? company.company_id : appliedBusinesses.buyer;
+  const supplier = company?.kind === "supplier" ? company.company_id : appliedBusinesses.supplier;
+  if (buyer) query.set("buyer_id", buyer);
+  if (supplier) query.set("supplier_id", supplier);
   if (status) query.set("status", status);
   if (archived) query.set("archived", archived);
   if (category) query.set("category_id", category);
   if (appliedDates.from) query.set("date_from", `${appliedDates.from}T00:00:00.000Z`);
   if (appliedDates.to) query.set("date_to", `${appliedDates.to}T23:59:59.999Z`);
   const read = useRead<Page<Order>>(`/orders?${query}`);
+  useEffect(() => {
+    if (read.loading || read.error || !read.data) return;
+    const lastPage = Math.max(1, Math.ceil(read.data.total / read.data.limit));
+    if (page > lastPage) setPage(lastPage);
+  }, [read.loading, read.error, read.data, page]);
   return <Panel title="Orders" description="Filter recorded orders and open an order to review terms, fulfilment, documents and disputes.">
     <div className="p2-stack">
       <div className="p2-order-toolbar" role="group" aria-label="Order filters">
@@ -59,6 +74,7 @@ function OrderList({ company, base }: { company?: Membership; base: string }) {
         <Select label="Archive" value={archived} onChange={value => { setArchived(value); setPage(1); }}><option value="false">Not archived</option><option value="true">Archived</option><option value="">All orders</option></Select>
         <Select label="Category" value={category} onChange={value => { setCategory(value); setPage(1); }}><option value="">All categories</option>{categories.data?.map(value => <option key={value.id} value={value.id}>{value.name}</option>)}</Select>
         <button className="button button-secondary" type="button" aria-expanded={datesOpen} aria-controls={datesId} onClick={() => setDatesOpen(value => !value)}>Order date{appliedDates.from || appliedDates.to ? " (active)" : ""}</button>
+        <button className="button button-secondary" type="button" aria-expanded={businessesOpen} aria-controls={businessesId} onClick={() => setBusinessesOpen(value => !value)}>Business filters{appliedBusinesses.buyer || appliedBusinesses.supplier ? " (active)" : ""}</button>
         {hasFilters && <button className="button button-secondary" type="button" onClick={clearFilters}>Clear filters</button>}
       </div>
       {categories.error && <Notice>Category options could not be loaded. Other filters are available. <button className="button button-secondary" type="button" onClick={categories.reload}>Retry categories</button></Notice>}
@@ -69,8 +85,22 @@ function OrderList({ company, base }: { company?: Membership; base: string }) {
       }}><div className="p2-order-date-fields"><Field label="From (UTC)" type="date" value={dateFrom} onChange={event => setDateFrom(event.target.value)} /><Field label="To (UTC)" type="date" value={dateTo} onChange={event => setDateTo(event.target.value)} /></div></ActionForm>
       </div>
       {(appliedDates.from || appliedDates.to) && <p className="field-hint">Order date (UTC): {appliedDates.from || "Any start date"} to {appliedDates.to || "Any end date"}.</p>}
+      <div className="p2-order-date-panel p2-order-business-panel" id={businessesId} hidden={!businessesOpen}>
+        <ActionForm changeKey={`${buyerId}/${supplierId}`} submit="Apply business filters" warnOnLeave={false} successMessage="Business filters applied." onSave={async () => {
+          const buyer = company?.kind === "buyer" ? "" : buyerId.trim();
+          const supplier = company?.kind === "supplier" ? "" : supplierId.trim();
+          if (buyer && !businessIdPattern.test(buyer)) throw new Error("Enter a valid buyer business UUID or leave it blank.");
+          if (supplier && !businessIdPattern.test(supplier)) throw new Error("Enter a valid supplier business UUID or leave it blank.");
+          setAppliedBusinesses({ buyer: buyer.toLowerCase(), supplier: supplier.toLowerCase() }); setPage(1);
+        }}>
+          <p className="field-hint">Advanced manual filters. Enter business UUIDs, not names. Leave blank to include all matching businesses.</p>
+          {company && <p className="field-hint">The {company.kind} is fixed to this workspace: {company.company_id}.</p>}
+          {company?.kind !== "buyer" && <Field label="Buyer business UUID" value={buyerId} maxLength={36} autoCapitalize="none" spellCheck={false} onChange={event => setBuyerId(event.target.value)} />}
+          {company?.kind !== "supplier" && <Field label="Supplier business UUID" value={supplierId} maxLength={36} autoCapitalize="none" spellCheck={false} onChange={event => setSupplierId(event.target.value)} />}
+        </ActionForm>
+      </div>
       <ReadState {...read} retry={read.reload} />
-      {read.data && !read.loading && (read.data.items.length ? <><Table caption="Orders" headers={["Order", "Buyer", "Supplier", "Status", "Funding", "Total", "Created", "Action"]}>{read.data.items.map(order => <tr key={order.id}><td>{order.id}{order.archived && <p>Archived</p>}</td><td>{order.snapshot.buyer_business?.name ?? "Not recorded"}</td><td>{order.snapshot.supplier_business?.name ?? "Not recorded"}</td><td><Status value={order.state} /></td><td>{words(order.funding)}</td><td>{money(order.snapshot.total)}</td><td>{date(order.created_at)}</td><td><WorkspaceLink href={`${base}/orders/${order.id}`}>View order</WorkspaceLink></td></tr>)}</Table><Pagination page={page} totalPages={Math.ceil(read.data.total / read.data.limit)} onChange={setPage} /></> : <Empty title="No orders match these filters" action={hasFilters && <button type="button" className="button button-secondary" onClick={clearFilters}>Clear filters</button>}>Try another status, category or date range.</Empty>)}
+      {read.data && !read.loading && (read.data.items.length ? <><Table caption="Orders" headers={["Order", "Buyer", "Supplier", "Status", "Funding", "Total", "Created", "Action"]}>{read.data.items.map(order => <tr key={order.id}><td>{order.id}{order.archived && <p>Archived</p>}</td><td>{order.snapshot.buyer_business?.name ?? "Not recorded"}</td><td>{order.snapshot.supplier_business?.name ?? "Not recorded"}</td><td><Status value={order.state} /></td><td>{words(order.funding)}</td><td>{money(order.snapshot.total)}</td><td>{date(order.created_at)}</td><td><WorkspaceLink href={`${base}/orders/${order.id}`}>View order</WorkspaceLink></td></tr>)}</Table><Pagination page={page} totalPages={Math.ceil(read.data.total / read.data.limit)} onChange={setPage} /></> : <Empty title="No orders match these filters" action={hasFilters && <button type="button" className="button button-secondary" onClick={clearFilters}>Clear filters</button>}>Try another status, business, category or date range.</Empty>)}
     </div>
   </Panel>;
 }

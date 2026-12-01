@@ -320,6 +320,9 @@ p { text-wrap: pretty; }
 .detail-tiers td { padding-block: var(--space-2); border-bottom: 1px solid var(--outline); }
 .detail-tiers th:last-child, .detail-tiers td:last-child { text-align: right; }
 .dialog-content .detail-note { font-size: var(--text-xs); line-height: 1.6; }
+.product-dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-6); }
+.product-dialog-actions .button { max-width: 100%; white-space: normal; text-align: center; }
+@media (max-width: 480px) { .product-dialog-actions { flex-direction: column; align-items: stretch; } .product-dialog-actions .button { width: 100%; min-height: 44px; } }
 .dialog-content > .button { margin-top: var(--space-6); }
 
 @keyframes canvas-enter { from { opacity: .4; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }

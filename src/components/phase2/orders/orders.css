@@ -47,6 +47,7 @@
 .p2-orders-view .p2-order-date-panel[hidden] { display: none; }
 .p2-orders-view .p2-order-date-panel .app-form { margin: 0; width: 100%; min-width: 0; }
 .p2-orders-view .p2-order-date-panel fieldset { min-width: 0; }
+.p2-orders-view .p2-order-business-panel input { width: 100%; min-width: 0; }
 .p2-orders-view .p2-order-date-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .p2-orders-view .p2-summary { background: none; padding: 0; margin: 0; gap: 0; }
 .p2-orders-view .p2-summary > div {
