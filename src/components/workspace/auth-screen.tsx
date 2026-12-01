@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { api, message } from "./api";
+import { api, RequestError } from "./api";
 import { ActionForm, Brand, Field, Notice, PasswordField } from "./ui";
 import { Icon } from "../home/icons";
 import { safeReturnPath } from "../../server/browser/return-path";
 import { useSessionProfile } from "../home/live";
+import { WorkspaceLink } from "./navigation";
+import "./auth-results.css";
 
 export type AuthMode = "login" | "signup" | "verify-email" | "forgot-password" | "reset-password" | "callback";
 const titles: Record<AuthMode, [string, string]> = {
@@ -23,6 +25,8 @@ export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
   const [error, setError] = useState(""), [status, setStatus] = useState("");
   const [email, setEmail] = useState(""), [cooldown, setCooldown] = useState(0);
   const [linkReady, setLinkReady] = useState(initialMode !== "reset-password");
+  const [linkFailure, setLinkFailure] = useState<"expired" | "unavailable" | null>(null);
+  const [recoveryFlow, setRecoveryFlow] = useState(initialMode === "reset-password");
   const started = useRef(false);
   const entryMode = mode === "login" || mode === "signup";
   useEffect(() => {
@@ -40,6 +44,7 @@ export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
     if (initialMode !== "callback" && initialMode !== "reset-password") return;
     if (started.current) return; started.current = true;
     const hash = new URLSearchParams(location.hash.slice(1)), query = new URLSearchParams(location.search);
+    setRecoveryFlow(initialMode === "reset-password" || hash.get("type") === "recovery" || query.get("type") === "recovery");
     history.replaceState(null, "", location.pathname);
     async function check() {
       if (initialMode === "reset-password") { await api("/me"); setLinkReady(true); return; }
@@ -52,25 +57,37 @@ export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
       if (hash.get("type") === "recovery" || query.get("type") === "recovery") { setMode("reset-password"); setLinkReady(true); }
       else { setStatus("Your email is confirmed. You’re ready to set up your workspace."); }
     }
-    check().catch(err => setError(message(err)));
+    check().catch(err => {
+      const unavailable = err instanceof RequestError && (err.status === 0 || err.status >= 500);
+      setLinkFailure(unavailable ? "unavailable" : "expired");
+      // Never render callback parameters or provider/server diagnostics.
+      setError(unavailable ? "We could not confirm the result. Try signing in to check your access, or request a fresh email link." : "This link is missing, invalid or has expired. Request a fresh link and use the most recent email.");
+    });
   }, [initialMode]);
-  const [title, subtitle] = titles[mode];
+  const resultFlow = ["callback", "verify-email", "reset-password"].includes(mode) || !!status;
+  const [title, subtitle] = status ? [
+    mode === "callback" ? "Email confirmed." : mode === "reset-password" ? "Password updated." : "Check your inbox.",
+    mode === "callback" ? "Your account is ready for the next step." : mode === "reset-password" ? "Your new password is ready to use." : "Use the latest email link to continue.",
+  ] : linkFailure ? [
+    linkFailure === "expired" ? "This link can’t be used." : "We couldn’t check your link.",
+    recoveryFlow ? "You can request a new password recovery email." : "You can request a new confirmation email or sign in.",
+  ] : titles[mode];
   return <div className="auth-page">
     <a className="skip-link" href="#main">Skip to content</a>
-    <header className="auth-header"><Brand /><a href="/" className="text-button"><Icon name="arrow" className="back-arrow" />Back to marketplace</a></header>
-    <main className="auth-main" id="main">
-      <div className="auth-title-mark"><Icon name={mode === "verify-email" || mode === "forgot-password" ? "message" : "box"} /></div>
+    <header className="auth-header"><Brand /><WorkspaceLink href="/" className="text-button"><Icon name="arrow" className="back-arrow" />Back to marketplace</WorkspaceLink></header>
+    <main className={`auth-main auth-flow${resultFlow ? " auth-flow-result" : ""}`} id="main">
+      <div className={`auth-title-mark${status ? " auth-mark-success" : linkFailure ? " auth-mark-error" : ""}`}><Icon name={status ? "check" : linkFailure ? "shield" : mode === "verify-email" || mode === "forgot-password" ? "message" : "box"} /></div>
       <h1>{title}</h1><p className="auth-subtitle">{subtitle}</p>
       {error && <Notice tone="error">{error}</Notice>}
       {entryMode && session.state !== "guest" ? <div className="auth-result">
         {session.state === "error" ? <><Notice tone="error">{session.error}</Notice><button className="button button-secondary" type="button" onClick={() => void session.refresh()}>Try again</button></> :
         session.profile && session.profile.status !== "active" ? <Notice tone="error" title="This account is unavailable.">Workspace access is restricted. Contact the platform administrator for a review.</Notice> :
         <p role="status">{session.state === "authenticated" ? "Opening your workspace…" : "Checking your session…"}</p>}
-      </div> : status ? <div className="auth-result"><Notice tone="success">{status}</Notice><a className="button button-primary" href={mode === "callback" ? "/workspaces" : "/login"}>{mode === "callback" ? "Continue to your workspace" : "Back to sign in"}<Icon name="arrow" /></a></div> :
-      mode === "callback" ? <div className="auth-result">{!error && <span className="app-spinner" aria-label="Checking account link" />}{error && <><a className="button button-secondary" href="/verify-email">Request another email</a><a className="text-button" href="/forgot-password">Reset your password</a></>}</div> :
+      </div> : status ? <div className="auth-result"><Notice tone="success">{status}</Notice><div className="auth-result-actions"><WorkspaceLink className="button button-primary" href={mode === "callback" ? "/workspaces" : "/login"}>{mode === "callback" ? "Continue to your workspace" : "Back to sign in"}<Icon name="arrow" /></WorkspaceLink>{mode === "forgot-password" && <button type="button" className="button button-secondary" onClick={() => setStatus("")}>Request another recovery email</button>}</div></div> :
+      mode === "callback" ? <div className="auth-result">{!error ? <div className="auth-checking" role="status"><span className="app-spinner" aria-hidden="true" /><span>Checking your secure email link…</span></div> : <div className="auth-result-actions"><WorkspaceLink className="button button-primary" href={recoveryFlow ? "/forgot-password" : "/verify-email"}>{recoveryFlow ? "Request a recovery link" : "Request another email"}</WorkspaceLink><WorkspaceLink className="button button-secondary" href="/login">Back to sign in</WorkspaceLink></div>}</div> :
       mode === "verify-email" ? <>
         <Notice>Check your spam folder too. Keep this page open if you need to request another link.</Notice>
-        <ActionForm disabled={cooldown > 0} successMessage="Confirmation email requested. Check your inbox." submit={cooldown ? `Try again in ${cooldown}s` : "Resend confirmation"} onSave={async data => {
+        <ActionForm warnOnLeave={false} disabled={cooldown > 0} successMessage="If confirmation is needed for this address, an email is on its way. Use the latest link." submit={cooldown ? `Try again in ${cooldown}s` : "Resend confirmation"} onSave={async data => {
           if (cooldown) throw new Error(`Please wait ${cooldown} seconds before trying again.`);
           await api("/auth/resend", { method: "POST", body: { email: data.get("email") } });
           setCooldown(60);
@@ -81,7 +98,7 @@ export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
           await api("/auth/password", { method: "PUT", body: { password: data.get("password") } });
           setStatus("Password updated. Use your new password next time you sign in.");
         }}><PasswordField label="New password" /><PasswordField label="Confirm new password" name="confirm_password" /><p className="field-hint">At least 12 characters. A long, unique phrase works well.</p></ActionForm> :
-        !error ? <p role="status">Checking your recovery session…</p> : <a href="/forgot-password" className="button button-secondary">Request a new recovery link</a>}
+        !error ? <div className="auth-checking" role="status"><span className="app-spinner" aria-hidden="true" /><span>Checking your recovery session…</span></div> : <div className="auth-result-actions"><WorkspaceLink href="/forgot-password" className="button button-primary">Request a new recovery link</WorkspaceLink><WorkspaceLink href="/login" className="button button-secondary">Back to sign in</WorkspaceLink></div>}
       </> :
       <ActionForm warnOnLeave={false} key={mode} submit={mode === "login" ? "Sign in" : mode === "signup" ? "Create account" : "Send recovery link"} onSave={async data => {
         const userEmail = String(data.get("email")); setEmail(userEmail);

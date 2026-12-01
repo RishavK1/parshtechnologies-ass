@@ -8,6 +8,7 @@ import { ActionForm, Confirmation, Empty, Field, Notice, Panel, Status, Table } 
 import { Pagination } from "../../workspace/business-settings";
 import { Paged, ReadState, root, Select, TermsSummary, text, time, useCommand, useRead, type Snapshot } from "./shared";
 import { canOpenGateway, isRazorpayTestIntent } from "./payment-safety";
+import { Icon } from "../../home/icons";
 
 type Payment = { id: string; state: string; amount: string; currency: string };
 type Checkout = {
@@ -85,6 +86,7 @@ function CheckoutDetail({ company, profile, id }: { company: Membership; profile
   const resource = useRead<Checkout>(`/checkouts/${encodeURIComponent(id)}`), command = useCommand();
   const [busy, setBusy] = useState(false), [feedback, setFeedback] = useState(""), [error, setError] = useState(""), [cancel, setCancel] = useState(false);
   const [callback, setCallback] = useState<Callback | null>(null), [proforma, setProforma] = useState<Proforma | null>(null);
+  const [verifying, setVerifying] = useState(false);
   const running = useRef(false), callbackRef = useRef<Callback | null>(null);
   // Recover asynchronous capture or an expiry without creating or repeating any payment intent.
   useEffect(() => {
@@ -102,7 +104,10 @@ function CheckoutDetail({ company, profile, id }: { company: Membership; profile
     const timer = window.setTimeout(resource.reload, remaining + 250);
     return () => window.clearTimeout(timer);
   }, [expiry, checkoutState]);
-  if (!resource.data || resource.error) return <ReadState error={resource.error} retry={resource.reload} />;
+  if (!resource.data || resource.error) return <Panel title={resource.error ? "Checkout status unavailable" : "Checking your checkout"} description="Payment and order status are confirmed from saved server records.">
+    <div className="p2-payment-result" role="status"><Icon name="shield" /><p>{resource.error ? "We could not read the saved result. Do not repeat a payment while its outcome is uncertain." : "Loading the latest checkout, funding and order details…"}</p></div>
+    <div className="p2-result-actions">{resource.error && <button type="button" className="button button-primary" onClick={resource.reload}>Check saved status again</button>}<WorkspaceLink className="button button-secondary" href={`${root(company)}/checkouts`}>Back to checkouts</WorkspaceLink></div>
+  </Panel>;
   const row = resource.data;
   if (![row.buyer_id, row.supplier_id].includes(company.company_id)) return <Notice tone="error">This checkout belongs to another workspace.</Notice>;
   const buyer = row.buyer_id === company.company_id;
@@ -118,14 +123,15 @@ function CheckoutDetail({ company, profile, id }: { company: Membership; profile
     finally { running.current = false; setBusy(false); }
   }
   async function verify(result: Callback) {
+    setVerifying(true); setError("");
     setCallback(result); callbackRef.current = result;
     setFeedback("Checking the signed callback and provider payment state on the server.");
     try {
       await command("/payments/verify", { checkout_id: id, order_id: result.razorpay_order_id, payment_id: result.razorpay_payment_id, signature: result.razorpay_signature });
       setCallback(null); callbackRef.current = null;
       setFeedback("Verification request completed. The saved checkout state below determines whether an order is confirmed.");
-    } catch (error) { setError(message(error)); setFeedback("Payment outcome is not yet confirmed here. Refresh saved state or retry verification of this same callback. Do not start another payment."); }
-    finally { resource.reload(); }
+    } catch { setError("Payment verification could not be confirmed. No new payment has been started."); setFeedback("Payment outcome is not yet confirmed here. Refresh saved state or retry verification of this same callback. Do not start another payment."); }
+    finally { setVerifying(false); resource.reload(); }
   }
   async function openPayment() {
     if (running.current) return;
@@ -162,7 +168,7 @@ function CheckoutDetail({ company, profile, id }: { company: Membership; profile
         });
         payment.open();
       });
-    } catch (error) { setError(message(error)); resource.reload(); }
+    } catch { setError("The test payment could not be opened or confirmed. Check saved status before trying again. If an attempt is unresolved, ask an administrator to review it. Do not send another payment."); resource.reload(); }
     finally { setBusy(false); running.current = false; }
   }
   async function requestProforma() {
@@ -174,12 +180,15 @@ function CheckoutDetail({ company, profile, id }: { company: Membership; profile
   }
   return <div className="p2-stack">
     <Panel title="Checkout and payment status" description={`Checkout reference ${row.id}`} action={<Status value={row.state} />}>
-      <FundingState row={row} />
+      {verifying ? <div className="p2-payment-result" role="status" aria-live="polite"><span className="app-spinner" aria-hidden="true" /><div><h3>Checking your payment</h3><p>Verifying the signed response and saved provider state. Keep this checkout open and do not pay again.</p></div></div> : <FundingState row={row} />}
       <dl className="detail-list"><div><dt>Stock hold / checkout expiry</dt><dd>{time(row.expires_at)}</dd></div><div><dt>Gateway payment</dt><dd>{paymentState ? <Status value={paymentState} /> : "Not initiated"}</dd></div><div><dt>Funding</dt><dd>{row.funding.replaceAll("_", " ")}</dd></div>{row.payment && <div><dt>Saved payment attempt</dt><dd>{row.payment.id}</dd></div>}{row.transfer_reference && <div><dt>Unconfirmed transfer reference</dt><dd>{row.transfer_reference}</dd></div>}</dl>
-      {row.order_id && <WorkspaceLink className="button button-primary" href={`${root(company)}/orders/${row.order_id}`}>Open confirmed order</WorkspaceLink>}
+      <div className="p2-result-actions">
+      {row.state === "confirmed" && row.order_id && <WorkspaceLink className="button button-primary" href={`${root(company)}/orders/${row.order_id}`}>Open confirmed order<Icon name="arrow" /></WorkspaceLink>}
       <button className="button button-secondary" type="button" disabled={busy} onClick={resource.reload}>Refresh saved state</button>
-      {feedback && <Notice>{feedback}</Notice>}{error && <Notice tone="error">{error}</Notice>}
       {callback && <button className="button button-secondary" type="button" disabled={busy} onClick={async () => { if (running.current) return; running.current = true; setBusy(true); setError(""); try { await verify(callback); } finally { running.current = false; setBusy(false); } }}>Retry same payment verification</button>}
+      {["expired", "cancelled"].includes(row.state) && <WorkspaceLink className="button button-secondary" href={`${root(company)}/checkouts`}>Back to checkouts</WorkspaceLink>}
+      </div>
+      {feedback && <Notice>{feedback}</Notice>}{error && <Notice tone="error">{error}</Notice>}
     </Panel>
     <Panel title="Frozen terms and delivery"><TermsSummary snapshot={row.snapshot} /><h3>Delivery address</h3><AddressSummary address={row.address_snapshot} /></Panel>
     {buyer && <Panel title="Proforma document" description="A proforma is a quotation document, not a payment receipt or funding confirmation.">
@@ -221,13 +230,23 @@ function CheckoutDetail({ company, profile, id }: { company: Membership; profile
 
 function FundingState({ row }: { row: Checkout }) {
   const state = row.payment_state ?? row.payment?.state;
-  if (row.state === "reconciliation") return <Notice tone="error">This checkout requires manual payment reconciliation. Do not send another payment or start another checkout. Ask an administrator to review the saved attempt.</Notice>;
-  if (row.state === "confirmed") return <Notice tone="success">The server confirms this checkout is funded by {row.funding.replaceAll("_", " ")}.{row.order_id ? " The confirmed order is available below." : " Refresh saved state to recover the order reference."}</Notice>;
-  if (row.state === "expired") return <Notice>The server has expired this checkout. Do not pay against this stock hold. If a payment was attempted, ask an administrator to reconcile its outcome before seeking new terms.</Notice>;
-  if (row.state === "cancelled") return <Notice>This checkout is cancelled. Cancellation is not a refund confirmation. Resolve any attempted payment with an administrator.</Notice>;
-  if (state === "authorized") return <Notice>The provider has authorised the payment, but capture and order confirmation are still pending. Do not pay again. Refresh the saved state after provider processing.</Notice>;
-  if (state === "captured") return <Notice>The saved attempt shows capture. Wait for the server’s confirmed order or reconciliation result. Do not pay again.</Notice>;
-  if (state === "failed") return <Notice>The saved gateway attempt is marked failed. Check saved state before reopening the same provider order. A browser error alone is not funding confirmation.</Notice>;
-  if (row.payment) return <Notice>A payment attempt is saved. Its final outcome is not confirmed. Refresh saved state before proceeding; reuse only this existing provider order.</Notice>;
-  return <Notice>The checkout is pending. Stock is held only until the server expiry. An order is created after confirmed funding, authorised credit or explicit zero-total confirmation.</Notice>;
+  const result = row.state === "reconciliation" ? {
+    title: "Payment needs a review", tone: "error", copy: "An administrator must reconcile this checkout. Share the checkout reference below. Do not send another payment or start another checkout.",
+  } : row.state === "confirmed" ? {
+    title: row.order_id ? "Your order is confirmed" : "Funding confirmed. Recovering your order.",
+    tone: "success", copy: `The server confirms funding by ${row.funding.replaceAll("_", " ")}. ${row.order_id ? "Open your order to follow fulfilment and documents." : "Refresh saved state to recover the order reference. Do not pay again."}`,
+  } : row.state === "expired" ? {
+    title: "This checkout has expired", tone: "info", copy: "The server has released this stock hold. Do not pay against it. If payment was attempted, ask an administrator to reconcile the outcome before seeking new terms.",
+  } : row.state === "cancelled" ? {
+    title: "Checkout cancelled", tone: "info", copy: "This checkout is closed. Cancellation is not a refund confirmation. Ask an administrator to review any attempted payment before starting again.",
+  } : state === "authorized" || state === "captured" ? {
+    title: "Order confirmation is pending", tone: "info", copy: state === "authorized" ? "Payment is authorised, but capture and order confirmation are still pending. Do not pay again. Refresh saved state after processing." : "The saved attempt shows capture, not a confirmed order. Refresh saved state for the order or reconciliation result. Do not pay again.",
+  } : state === "failed" ? {
+    title: "Payment attempt failed", tone: "error", copy: "The saved gateway attempt is marked failed. Refresh saved state before reopening the same provider order. No order is confirmed by this result.",
+  } : row.payment || state ? {
+    title: "Payment outcome not confirmed", tone: "info", copy: "An attempt is saved, but its final result is not confirmed. Refresh saved state or ask an administrator to review it. Do not start another payment.",
+  } : {
+    title: "Checkout is awaiting funding", tone: "info", copy: "Stock is held until the saved expiry below. An order is created only after confirmed funding, authorised credit or explicit zero-total confirmation.",
+  };
+  return <div className={`p2-payment-result p2-result-${result.tone}`} role="status"><Icon name={result.tone === "success" ? "check" : "shield"} /><div><h3>{result.title}</h3><p>{result.copy}</p><span className="field-hint">Test mode only. No live charge or automatic refund.</span></div></div>;
 }

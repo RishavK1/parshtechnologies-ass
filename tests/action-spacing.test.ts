@@ -15,3 +15,9 @@ test("shared form and table actions wrap with consistent named gaps", () => {
   assert.match(css, /\.form-actions \{[^}]*gap: var\(--space-3\);[^}]*flex-wrap: wrap/);
   assert.match(css, /\.table-actions \{[^}]*flex-wrap: wrap;[^}]*gap: var\(--space-3\)/);
 });
+test("dashboard overview panels stretch to a shared row height without fixed clipping", () => {
+  const css = readFileSync("src/app/phase2.css", "utf8");
+  assert.match(css, /\.p2-dashboard-grid \{[^}]*align-items: stretch/);
+  assert.match(css, /\.p2-dashboard-grid > \.app-panel \{[^}]*flex-direction: column/);
+  assert.match(css, /\.p2-dashboard-grid > \.app-panel > \.app-empty \{[^}]*flex: 1/);
+});
