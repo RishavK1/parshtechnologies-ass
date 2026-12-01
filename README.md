@@ -62,7 +62,7 @@ Use separate browser profiles for simultaneous independent accounts, or sign out
 - Zod request/configuration validation; fixed-point decimal arithmetic for quantities/prices and INR payment amounts.
 - Razorpay Test Mode adapter; separate local deterministic payment adapter for non-production development.
 - `pdf-lib`/fontkit with bundled fonts, CSV parsing/stringifying and Nodemailer SMTP support.
-- **Plain token-based CSS**, shared React controls and responsive layouts. **Tailwind CSS is not used.** There is no Tailwind setup or Tailwind build command.
+- **Token-based CSS**, shared React controls and responsive layouts.
 
 ```text
 src/app/
