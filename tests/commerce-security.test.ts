@@ -1,10 +1,10 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { phaseTwoApp } from "./phase-two-helpers.ts";
+import { commerceApp } from "./commerce-helpers.ts";
 import { access, ownerDb } from "./helpers.ts";
 
-const app = phaseTwoApp();
+const app = commerceApp();
 after(async () => app.close());
 const { api } = app;
 

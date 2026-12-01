@@ -58,7 +58,7 @@ test("real Next.js HTTP server serves public, buyer, supplier and admin API jour
     assert.equal(price.payload.data.unit_price, "9.0000");
     assert.equal(price.payload.data.total, "5310.00");
     assert.equal(price.payload.data.commission, undefined);
-    // Exercise the Phase 2 purchase gate over a real TCP/Next.js request, without
+    // Exercise the commerce purchase gate over a real TCP/Next.js request, without
     // introducing a browser-accessible fake payment-success endpoint.
     const category = await call(`/categories/${access.categories.packaging}`);
     const product = await call("/supplier/products", "supplier", {

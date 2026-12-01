@@ -9,10 +9,10 @@ import { ActionForm, Brand, Empty, Field, Loading, Notice, Panel, PasswordField,
 import { Icon } from "../home/icons";
 import { BusinessSettings } from "./business-settings";
 import { VerificationScreen, AdminVerifications } from "./verification";
-import { PhaseTwoView, buyerSections, supplierSections, adminSections } from "../phase2/router";
-import { WorkspaceDashboard } from "../phase2/dashboard";
+import { CommerceView, buyerSections, supplierSections, adminSections } from "./commerce-router";
+import { WorkspaceDashboard } from "./dashboard";
 import { requestNavigation } from "./guard";
-import { PhaseThreeView, phaseThreeAdminSections, phaseThreeBuyerSections, phaseThreeSupplierSections } from "../phase3/router";
+import { ManagementView, managementAdminSections, managementBuyerSections, managementSupplierSections } from "./management-router";
 
 const titles: Record<string, string> = { overview: "Overview", business: "Business details", addresses: "Addresses", team: "Team & approvers", verification: "Business verification", account: "Your account", verifications: "Verification reviews", catalogue: "Product catalogue", suppliers: "Supplier directory", "saved-lists": "Saved lists", cart: "Your cart", "quick-order": "Quick order", products: "Your products", inventory: "Inventory", "supplier-profile": "Public supplier profile", delivery: "Delivery terms", rfqs: "Quotation requests", quotations: "Purchase quotations", checkouts: "Checkout", orders: "Orders", disputes: "Order dispute", funding: "Funding reviews" };
 const nav = [["overview", "Overview", "layers"], ["business", "Business details", "box"], ["addresses", "Addresses", "truck"], ["team", "Team & approvers", "users"], ["verification", "Verification", "shield"]] as const;
@@ -109,8 +109,8 @@ function WorkspaceContent() {
   const activePage = account ? "account" : page;
   const primaryLinks = admin ? adminNav : company?.kind === "supplier" ? [...supplierNav, ["imports", "Bulk imports", "document"], ["settlements", "Settlements", "document"], ["reports", "Reports & exports", "document"]] as const : [...buyerNav, ["imports", "Bulk imports", "document"]] as const;
   const links = admin ? primaryLinks : [...primaryLinks, ...nav.slice(1)];
-  const phaseTwo = (admin ? adminSections : company?.kind === "supplier" ? supplierSections : buyerSections).includes(activePage);
-  const phaseThree = (admin ? phaseThreeAdminSections : company?.kind === "supplier" ? phaseThreeSupplierSections : phaseThreeBuyerSections).includes(activePage) && !(activePage === "disputes" && segments[2]);
+  const commerceSection = (admin ? adminSections : company?.kind === "supplier" ? supplierSections : buyerSections).includes(activePage);
+  const managementSection = (admin ? managementAdminSections : company?.kind === "supplier" ? managementSupplierSections : managementBuyerSections).includes(activePage) && !(activePage === "disputes" && segments[2]);
   return <div className="app-workspace">
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="workspace-sidebar"><Brand /><Link className="workspace-switch" href="/workspaces"><span className="workspace-initial">{admin ? "PT" : (company?.name ?? profile.display_name).slice(0, 1)}</span><span><strong>{admin ? "Administration" : company?.name ?? "Personal account"}</strong><small>{admin ? "Platform workspace" : company ? `${company.kind} workspace` : "Account settings"}</small></span><Icon name="chevron" /></Link>
@@ -126,8 +126,8 @@ function WorkspaceContent() {
         company?.company_status === "suspended" ? <Notice tone="error" title="This business is suspended.">Workspace actions are unavailable. Contact the platform administrator for a review.</Notice> :
         account ? <Account profile={profile} reload={reload} /> :
         activePage === "overview" ? <WorkspaceDashboard profile={profile} company={company} admin={admin} /> :
-        phaseThree ? <PhaseThreeView company={company} profile={profile} section={activePage} segments={segments.slice(2)} /> :
-        phaseTwo ? <PhaseTwoView company={company} profile={profile} section={activePage} segments={segments.slice(2)} /> :
+        managementSection ? <ManagementView company={company} profile={profile} section={activePage} segments={segments.slice(2)} /> :
+        commerceSection ? <CommerceView company={company} profile={profile} section={activePage} segments={segments.slice(2)} /> :
         admin && activePage === "verifications" ? <AdminVerifications profile={profile} verificationId={segments[2]} /> :
         company && activePage === "verification" ? <VerificationScreen company={company} reload={reload} /> :
         company && ["business", "addresses", "team"].includes(activePage) ? <BusinessSettings page={activePage} company={company} reload={reload} /> :

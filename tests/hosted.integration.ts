@@ -105,7 +105,7 @@ test("hosted Supabase identity, tenant isolation, storage and document integrati
       assert.equal((await call("PUT", "/auth/password", "emailSmoke", { password })).status, 200);
       assert.equal((await call("POST", "/auth/login", undefined, { email, password })).status, 200);
       assert.notEqual((await call("POST", "/auth/login", undefined, { email, password: original })).status, 200);
-      // The actual inbox-delivery leg deliberately awaits the email-provider phase.
+      // Inbox delivery needs a separate controlled-inbox/provider verification.
     });
     await t.test("wrong credentials, forged JWT and cross-origin mutation are rejected", async () => {
       assert.equal((await call("POST", "/auth/login", undefined,

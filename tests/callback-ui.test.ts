@@ -20,7 +20,7 @@ test("auth callback states retain credential scrubbing, session gates and safe r
 });
 
 test("payment result panels distinguish confirmed orders, funding, pending, failure and recovery", async () => {
-  const text = await source("phase2/trade/checkouts.tsx");
+  const text = await source("trade/checkouts.tsx");
   const functionSource = text.slice(text.indexOf("function FundingState("));
   const compiled = ts.transpileModule(functionSource, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
   const FundingState = new Function("React", "Icon", `${compiled}; return FundingState;`)(React, () => null);
@@ -43,7 +43,7 @@ test("payment result panels distinguish confirmed orders, funding, pending, fail
 });
 
 test("payment UI preserves same-callback verification, guards and server-authoritative order links", async () => {
-  const text = await source("phase2/trade/checkouts.tsx");
+  const text = await source("trade/checkouts.tsx");
   assert.match(text, /row\.state === "confirmed" && row\.order_id && <WorkspaceLink/);
   assert.match(text, /await command\("\/payments\/verify", \{ checkout_id: id, order_id: result\.razorpay_order_id, payment_id: result\.razorpay_payment_id, signature: result\.razorpay_signature \}\)/);
   assert.match(text, /if \(!canOpenGateway\(fresh\)\) throw/);
@@ -55,7 +55,7 @@ test("payment UI preserves same-callback verification, guards and server-authori
 });
 
 test("callback action rows wrap with a 12px token gap and 44px mobile targets", async () => {
-  for (const file of ["workspace/auth-results.css", "phase2/trade/trade.css"]) {
+  for (const file of ["workspace/auth-results.css", "trade/trade.css"]) {
     const css = await source(file);
     assert.match(css, /(?:auth-result-actions|p2-result-actions) \{[^}]*flex-wrap: wrap;[^}]*gap: var\(--space-3\)/);
     assert.match(css, /@media \(max-width: 480px\)/);

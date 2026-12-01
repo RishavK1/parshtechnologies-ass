@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
-import { phaseTwoApp } from "./phase-two-helpers.ts";
+import { commerceApp } from "./commerce-helpers.ts";
 import { access } from "./helpers.ts";
 import { createApp } from "../src/server/app.ts";
 import { readConfig } from "../src/server/config.ts";
 import { createLocalPaymentProvider } from "../src/server/payments/provider.ts";
 
 test("real-provider uncertain creation never issues a second POST, and receipt recovery reuses the saved order", async () => {
-  const fixture = phaseTwoApp();
+  const fixture = commerceApp();
   let posts = 0;
   let visible = false;
   const recoveredOrder = `order_${randomUUID().replaceAll("-", "")}`;

@@ -4,7 +4,7 @@ import { ConfirmationProvider } from "../components/workspace/confirmation";
 import { SessionProfileProvider } from "../components/home/live";
 import "./globals.css";
 import "./workspace.css";
-import "./phase2.css";
+import "./marketplace.css";
 
 const inter = localFont({
   src: "../../assets/fonts/InterVariable.woff2",

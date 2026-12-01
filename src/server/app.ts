@@ -20,11 +20,11 @@ import { reportRoutes } from "./reports/routes.ts";
 import { authRoutes } from "./supabase/routes.ts";
 import { createRazorpayProvider } from "./payments/razorpay.ts";
 
-export const phaseOneRoutes = [...accountRoutes, ...catalogueRoutes, ...pricingRoutes, ...fileRoutes];
-export const phaseTwoRoutes = [
+export const identityCatalogueRoutes = [...accountRoutes, ...catalogueRoutes, ...pricingRoutes, ...fileRoutes];
+export const commerceRoutes = [
   ...buyingRoutes, ...rfqRoutes, ...checkoutRoutes, ...paymentRoutes, ...orderRoutes, ...disputeRoutes];
-export const phaseThreeRoutes = [...documentRoutes, ...importRoutes, ...jobRoutes, ...reportRoutes];
-export const routes = [...authRoutes, ...phaseOneRoutes, ...phaseTwoRoutes, ...phaseThreeRoutes];
+export const operationsRoutes = [...documentRoutes, ...importRoutes, ...jobRoutes, ...reportRoutes];
+export const routes = [...authRoutes, ...identityCatalogueRoutes, ...commerceRoutes, ...operationsRoutes];
 
 export function createApp(config: Config = readConfig()) {
   if (config.razorpay && !config.paymentProvider) config = { ...config, paymentProvider: createRazorpayProvider(config.razorpay) };

@@ -25,7 +25,7 @@ test("discard and category guards use the shared accessible modal and fail close
   const nav = await readFile("src/components/workspace/navigation.tsx", "utf8");
   assert.match(nav, /confirmNavigation\(blocks\)/);
   assert.match(nav, /if \(!accepted \|\| location\.pathname !== pathname \|\| !notifyCaller\(\)\) return/);
-  const editor = await readFile("src/components/phase2/supplier/product-editor.tsx", "utf8");
+  const editor = await readFile("src/components/supplier/product-editor.tsx", "utf8");
   assert.match(editor, /requestNavigation\(\{ title: "Change product category\?"/);
 });
 test("UI action links never request underlined styling", async () => {
@@ -35,10 +35,10 @@ test("UI action links never request underlined styling", async () => {
   }
 });
 test("catalogue cards expose a full-card primary link without nesting supplier actions", async () => {
-  const source = await readFile("src/components/phase2/catalogue/shared.tsx", "utf8");
+  const source = await readFile("src/components/catalogue/shared.tsx", "utf8");
   assert.match(source, /className="p2-product-link"/);
   assert.match(source, /className="p2-product-supplier-link"/);
-  const css = await readFile("src/components/phase2/catalogue/catalogue.css", "utf8");
+  const css = await readFile("src/components/catalogue/catalogue.css", "utf8");
   assert.match(css, /\.p2-product-link::after \{[^}]*inset: 0/);
   assert.match(css, /\.p2-product-supplier-link \{[^}]*z-index: 2/);
   assert.match(css, /\.p2-stack\.p2-saved-lists > .app-panel/);
