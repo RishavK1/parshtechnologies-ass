@@ -1,0 +1,38 @@
+{
+  "name": "pt-market",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev --webpack --hostname 127.0.0.1",
+    "build": "NEXT_TELEMETRY_DISABLED=1 next build --webpack",
+    "start": "NEXT_TELEMETRY_DISABLED=1 next start",
+    "dev:api": "node --env-file=.env.local scripts/serve.ts",
+    "db:migrate": "node --env-file=.env.local scripts/migrate.ts",
+    "db:seed": "node --env-file=.env.local scripts/seed.ts",
+    "typecheck": "tsc --noEmit",
+    "db:test:setup": "node --env-file=.env.local scripts/setup-test-database.ts",
+    "jobs:run": "node --env-file=.env.local scripts/run-worker.ts",
+    "test": "node --env-file=.env.local --env-file=.env.test.local --test --test-concurrency=1 tests/*.test.ts"
+  },
+  "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
+    "csv-parse": "7.0.3",
+    "csv-stringify": "6.9.0",
+    "next": "16.4.6",
+    "pdf-lib": "1.17.1",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "regenerator-runtime": "0.14.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3"
+  }
+}
