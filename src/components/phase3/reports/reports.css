@@ -1,0 +1,11 @@
+.p3-reports { gap: var(--space-4); }
+.p3-report-filters { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-3); }
+.p3-report-filters > .app-field { flex: 0 1 240px; min-width: 0; }
+.p3-report-filters > .app-field:has(input[type="date"]) { flex-basis: 180px; }
+.p3-report-filters .p2-actions { padding-bottom: var(--space-1); }
+.p3-report-definitions { display: grid; gap: var(--space-2); color: var(--secondary); font-size: var(--text-sm); max-width: 70ch; }
+.p3-reports .app-table { font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) {
+  .p3-report-filters > .app-field, .p3-report-filters > .app-field:has(input[type="date"]) { flex-basis: 100%; }
+  .p3-report-filters .p2-actions { width: 100%; }
+}

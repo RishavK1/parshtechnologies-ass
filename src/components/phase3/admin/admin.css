@@ -1,0 +1,31 @@
+.p3a { display: grid; gap: var(--space-6); min-width: 0; }
+.p3a-heading { display: flex; justify-content: space-between; align-items: start; gap: var(--space-4); flex-wrap: wrap; }
+.p3a-heading h1 { margin: 0; font-size: var(--text-xl); }
+.p3a-heading p { color: var(--secondary); margin: var(--space-2) 0 0; max-width: 70ch; }
+.p3a .app-panel { min-width: 0; }
+.p3a .app-form { max-width: none; }
+.p3a-rail { width: 100%; max-width: 848px; display: grid; gap: var(--space-6); }
+.p3a-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.p3a-stack { display: grid; gap: var(--space-4); }
+.p3a-actions, .p3a-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.p3a-tabs { border-bottom: 1px solid var(--outline); padding-bottom: var(--space-3); }
+.p3a-tabs [aria-current="page"] { color: var(--primary-ink); background: var(--surface); }
+.p3a .app-form .p3a-attribute { border: 1px solid var(--outline); border-radius: var(--radius-sm); padding: var(--space-4); display: grid; gap: var(--space-4); }
+.p3a-attribute legend { font-weight: 500; padding: 0 var(--space-2); }
+.p3a-check { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; }
+.p3a-check input { width: auto; min-height: auto; }
+.p3a dl { display: grid; gap: var(--space-4); margin: 0; }
+.p3a dt { color: var(--secondary); }
+.p3a dd { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
+.p3a td { overflow-wrap: anywhere; }
+.p3a pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 60ch; font-size: inherit; margin: 0; }
+.p3a .app-panel > .p3a-stack, .p3a .app-panel > .p3a-actions, .p3a .app-panel > dl, .p3a .app-panel > .form-actions { margin: 0 var(--space-6) var(--space-6); }
+.p3a .app-table { font-variant-numeric: tabular-nums; }
+.p3a .app-table .app-form { margin-top: var(--space-4); min-width: 220px; }
+.p3a .app-table .app-form fieldset { gap: var(--space-3); }
+.p3a a, .p3a a:hover { text-decoration: none; }
+.p3a .p2-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: var(--space-4) var(--space-6) var(--space-6); }
+@media (max-width: 767px) {
+  .p3a-fields { grid-template-columns: minmax(0, 1fr); }
+  .p3a .button, .p3a-tabs a { min-height: 44px; }
+}

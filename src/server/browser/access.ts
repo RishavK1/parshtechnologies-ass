@@ -1,15 +1,13 @@
 import { routes } from "../app.ts";
 
 // The browser adapter delegates to registered business handlers, never to an
-// arbitrary URL. Provider webhooks, workers and undelivered admin tools stay out.
+// arbitrary URL. Provider webhooks, worker execution and auth-token routes stay out.
 function included(template: string) {
-  if (template.startsWith("/admin/")) return template === "/admin/dashboard" ||
-    template.startsWith("/admin/verifications") || template.startsWith("/admin/checkouts") ||
-    template === "/admin/disputes/:disputeId/resolve";
+  if (template.startsWith("/admin/")) return /^\/admin\/(?:dashboard|verifications|checkouts|users|companies|categories|commission-rules|disputes|payment-reconciliations|settlements|documents|jobs|events|notifications|audit-events|reports|exports)(?:\/|$)/.test(template);
   if (template.startsWith("/supplier/")) return ["/supplier/profile", "/supplier/terms", "/supplier/dashboard"].includes(template) ||
-    template.startsWith("/supplier/products");
+    template.startsWith("/supplier/products") || /^\/supplier\/(?:settlements|reports|exports)(?:\/|$)/.test(template);
   if (template.startsWith("/auth/")) return ["/auth/password", "/auth/logout"].includes(template);
-  return /^\/(?:me|companies|files|categories|products|suppliers|saved-lists|cart|rfqs|offers|direct-quotations|commercial-acceptances|checkouts|orders|disputes)(?:\/|$)/.test(template) ||
+  return /^\/(?:me|companies|files|categories|products|suppliers|saved-lists|cart|rfqs|offers|direct-quotations|commercial-acceptances|checkouts|orders|disputes|imports|import-templates)(?:\/|$)/.test(template) ||
     ["/pricing/preview", "/payments/verify", "/buyer/dashboard", "/documents/:documentId/download"].includes(template);
 }
 const operations = routes.filter(item => included(item.path)).map(item => ({

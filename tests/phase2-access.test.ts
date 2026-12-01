@@ -12,11 +12,12 @@ test("browser transport exposes delivered Phase 2 operations, never provider/wor
     ["GET", "/orders"], ["POST", `/orders/${id}/transitions`], ["POST", `/orders/${id}/documents`],
     ["GET", `/documents/${id}/download`], ["GET", "/admin/checkouts"], ["GET", `/admin/checkouts/${id}`],
     ["POST", `/admin/checkouts/${id}/credit-approval`], ["POST", `/admin/disputes/${id}/resolve`],
+    ["GET", "/admin/users"], ["POST", "/admin/categories"], ["GET", "/supplier/reports/overview"], ["GET", "/admin/notifications"],
+    ["POST", `/admin/settlements/${id}/confirm-demo`],
   ]) assert.equal(browserOperationAllowed(method, path), true, method + " " + path);
   for (const [method, path] of [
-    ["POST", "/internal/jobs/run"], ["POST", "/webhooks/razorpay"], ["GET", "/admin/users"],
-    ["POST", "/admin/categories"], ["GET", "/supplier/reports/overview"], ["GET", "/admin/notifications"],
-    ["POST", `/admin/settlements/${id}/confirm-demo`], ["DELETE", "/products"], ["POST", "/auth/refresh"],
+    ["POST", "/internal/jobs/run"], ["POST", "/webhooks/razorpay"],
+    ["DELETE", "/products"], ["POST", "/auth/refresh"],
     ["GET", "/https://outside.invalid"], ["POST", "/session/extra"],
   ]) assert.equal(browserOperationAllowed(method, path), false, method + " " + path);
 });

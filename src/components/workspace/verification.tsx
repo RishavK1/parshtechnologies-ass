@@ -30,7 +30,7 @@ export function VerificationScreen({ company, reload }: { company: Membership; r
         if (file.size > 4 * 1024 * 1024 || file.size < 12) throw new Error(`${file.name}: use a file between 12 bytes and 4 MiB.`);
         if (!/^[A-Za-z0-9][A-Za-z0-9._ -]{0,159}$/.test(file.name) || file.name.includes("..")) throw new Error(`${file.name}: use a simple filename with letters, numbers, spaces, dashes or underscores.`);
         const intent = await api<{ id: string }>("/files/uploads", { method: "POST", body: { company_id: company.company_id, filename: file.name, mime_type: file.type, size: file.size, purpose: "verification" } });
-        const response = await fetch(`/api/browser/files/${intent.id}/content`, { method: "PUT", credentials: "same-origin", headers: { "x-pt-browser": "1", "content-type": file.type }, body: file });
+        const response = await fetch(`/api/browser/files/${intent.id}/content`, { method: "PUT", credentials: "same-origin", headers: { "x-pt-browser": "1", "content-type": file.type }, body: file, signal: AbortSignal.timeout(30_000) });
         if (!response.ok) { const payload = await response.json(); throw new Error(payload.error?.message ?? "The upload failed. Try again."); }
         await api(`/files/${intent.id}/confirm`, { method: "POST" });
         setFiles(previous => [...previous, { id: intent.id, name: file.name }]);

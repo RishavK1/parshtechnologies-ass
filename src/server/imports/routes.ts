@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { signedIn, supplierCompany } from "../auth.ts";
+import { companyAccess, signedIn, supplierCompany } from "../auth.ts";
 import { buyerAccess, now } from "../commerce/shared.ts";
 import { cart, addCartLine } from "../buying/routes.ts";
 import { lineInput } from "../commerce/prices.ts";
@@ -23,17 +23,22 @@ export const importRoutes: Route[] = [
   }),
   route("GET", "/imports", "company-member", "Own company import history", async ctx => {
     signedIn(ctx.actor);
-    return paginate(ctx.db, "SELECT id,company_id,type,state,summary,created_at FROM market.import_jobs ORDER BY created_at DESC,id", [], ctx.query);
+    const companyId = ctx.query.company_id === undefined ? null : parse(id, ctx.query.company_id);
+    if (companyId) await companyAccess(ctx.db, ctx.actor, companyId);
+    return paginate(ctx.db, `SELECT id,company_id,created_by,type,state,summary,created_at FROM market.import_jobs
+      WHERE ($1::uuid IS NULL OR company_id=$1) ORDER BY created_at DESC,id`, [companyId], ctx.query);
   }),
   route("GET", "/imports/:importId", "company-member", "Import validation/apply status", async ctx => {
     signedIn(ctx.actor);
-    const job = await one(ctx.db, "SELECT * FROM market.import_jobs WHERE id=$1", [param(ctx, "importId")]);
-    const { csv_text: _text, ...safe } = job;
-    return safe;
+    const job = await one(ctx.db, `SELECT id,company_id,created_by,type,state,validation_hash,summary,applied_result,
+      created_at,validated_at,applied_at FROM market.import_jobs WHERE id=$1`, [param(ctx, "importId")]);
+    await companyAccess(ctx.db, ctx.actor, job.company_id);
+    return job;
   }),
   route("GET", "/imports/:importId/rows", "company-member", "Row-level validation results", async ctx => {
     signedIn(ctx.actor);
-    await one(ctx.db, "SELECT id FROM market.import_jobs WHERE id=$1", [param(ctx, "importId")]);
+    const job = await one(ctx.db, "SELECT company_id FROM market.import_jobs WHERE id=$1", [param(ctx, "importId")]);
+    await companyAccess(ctx.db, ctx.actor, job.company_id);
     return paginate(ctx.db, "SELECT row_number,source_line,valid,errors,preview FROM market.import_rows WHERE import_id=$1 ORDER BY row_number", [param(ctx, "importId")], ctx.query);
   }),
   route("POST", "/imports/:importId/validate", "import-uploader", "Validate CSV without catalogue/cart mutation", async ctx => {

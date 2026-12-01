@@ -25,6 +25,22 @@ export const catalogueRoutes: Route[] = [
     const rules = await one(ctx.db, "SELECT * FROM market.category_rules WHERE category_id=$1", [categoryId]);
     return { ...category, schema, rules };
   }),
+  route("GET", "/admin/categories", "admin", "Paginated category directory including archived categories", async ctx => {
+    adminOnly(ctx.actor);
+    return paginate(ctx.db, "SELECT id,name,slug,active FROM market.categories ORDER BY name,id", [], ctx.query);
+  }),
+  route("GET", "/admin/categories/:categoryId", "admin", "Category availability, immutable schema history and rules", async ctx => {
+    adminOnly(ctx.actor);
+    const categoryId = param(ctx, "categoryId");
+    const category = await one(ctx.db, "SELECT id,name,slug,active FROM market.categories WHERE id=$1", [categoryId]);
+    const schemas = (await ctx.db.query(`SELECT id,version,definitions FROM market.attribute_schemas
+      WHERE category_id=$1 ORDER BY version DESC,id LIMIT 1001`, [categoryId])).rows;
+    requireValue(schemas.length <= 1000, 422, "SCHEMA_HISTORY_LIMIT", "Category schema history exceeds the 1,000-version review limit.");
+    requireValue(schemas[0], 404, "NOT_FOUND", "Category schema not found.");
+    const rules = await one(ctx.db, `SELECT category_id,moq,pack_size,lead_time_days,required_compliance
+      FROM market.category_rules WHERE category_id=$1`, [categoryId]);
+    return { ...category, schema: schemas[0], schemas, rules };
+  }),
   route("POST", "/admin/categories", "admin", "Add category", async ctx => {
     adminOnly(ctx.actor);
     const body = await ctx.body(categoryInput.extend({ definitions: definitionSchema, rules: rulesInput }).strict());

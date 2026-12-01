@@ -2,8 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { categories, money, previewPrice, products } from "./catalogue";
-import type { CategoryKey, Product } from "./catalogue";
+import { artwork, categories, categoryId, exampleConfiguration, money, previewInput, productPath, productsPath } from "./catalogue";
+import type { Category, CategoryKey, Detail, Price, Product, Supplier } from "./catalogue";
+import { HomeReadStatus, useHomeRead, useSessionProfile } from "./live";
+import { api, message } from "../workspace/api";
+import type { Page } from "../workspace/api";
 import { BrandMark, Icon } from "./icons";
 import { ProductArt } from "./product-art";
 
@@ -20,6 +23,14 @@ function Brand() {
 
 function Header() {
   const [open, setOpen] = useState(false);
+  const session = useSessionProfile();
+  function accountAction(mobile = false) {
+    const className = mobile ? undefined : "text-button nav-signin";
+    if (session.state === "loading") return <span className={className} role="status" aria-label="Checking session">Checking session…</span>;
+    if (session.state === "error") return <button type="button" className={className ?? "text-button"} onClick={() => void session.refresh()} aria-label="Session unavailable. Retry session check">Retry session</button>;
+    if (session.state === "authenticated") return <a className={className} href="/workspaces">{mobile ? "Your workspace" : "Dashboard"}{mobile && <Icon name="chevron" />}</a>;
+    return <a className={className} href="/login">Sign in{mobile && <Icon name="chevron" />}</a>;
+  }
   const menuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -37,66 +48,96 @@ function Header() {
         {navigation.map(item => <a key={item.href} href={item.href}>{item.label}</a>)}
       </nav>
       <div className="nav-actions">
-        <a className="text-button nav-signin" href="/login">Sign in</a>
+        {accountAction()}
         <a className="button button-primary nav-cta" href="/catalogue">Explore products<Icon name="arrow" /></a>
         <button ref={menuButton} className="icon-button mobile-menu-toggle" type="button" aria-label={open ? "Close navigation" : "Open navigation"} aria-expanded={open} aria-controls="mobile-navigation" onClick={() => setOpen(!open)}><Icon name={open ? "close" : "menu"} /></button>
       </div>
       {open && <nav id="mobile-navigation" className="mobile-nav" aria-label="Mobile navigation">
-        <a href="/login">Sign in<Icon name="chevron" /></a>
-        <a href="/signup">Create an account<Icon name="chevron" /></a>
+        {accountAction(true)}
+        {session.state === "guest" && <a href="/signup">Create an account<Icon name="chevron" /></a>}
         {navigation.map(item => <a key={item.href} href={item.href} onClick={() => setOpen(false)}>{item.label}<Icon name="chevron" /></a>)}
       </nav>}
     </div>
   </header>;
 }
 
-function PricingPreview({ onDetails }: { onDetails: (product: Product) => void }) {
+function PricingPreview({ onDetails, liveCategories }: { onDetails: (product: Product) => void; liveCategories: Category[] }) {
   const [selected, setSelected] = useState<CategoryKey>("packaging");
-  const [quantity, setQuantity] = useState(500);
-  const product = products.find(item => item.category === selected)!;
-  const unitPrice = previewPrice(product.basePrice, quantity);
+  const id = categoryId(liveCategories, selected);
+  const read = useHomeRead<Page<Product>>(id ? productsPath(id, "", "", 1) : null);
+  const product = read.data?.items[0];
 
   return <div className="sourcing-preview" id="pricing-preview">
     <div className="preview-toolbar">
       <span className="preview-title"><Icon name="box" /> A little more clarity. Before you order.</span>
-      <span className="preview-demo">Interactive pricing preview</span>
+      <span className="preview-demo">Current pricing preview</span>
     </div>
     <div className="preview-body">
       <div className={`preview-product tone-${selected}`}>
         <div className="preview-switcher" role="group" aria-label="Preview product category">
-          {categories.slice(0, 3).map(category => <button type="button" key={category.key} aria-pressed={selected === category.key} onClick={() => setSelected(category.key)}>{category.short}</button>)}
+          {categories.slice(0, 3).map(category => <button type="button" key={category.key} disabled={!categoryId(liveCategories, category.key)} aria-pressed={selected === category.key} onClick={() => setSelected(category.key)}>{category.short}</button>)}
         </div>
         <div className="preview-art" key={selected}><ProductArt kind={selected} /></div>
         <div className="preview-product-caption">
-          <div><span className="text-caption">From the demo catalogue</span><h2>{product.name}</h2></div>
-          <button type="button" className="icon-button round-button" aria-label={`View ${product.name.toLowerCase()}`} onClick={() => onDetails(product)}><Icon name="arrow" /></button>
+          <div><span className="text-caption">Illustrative artwork</span><h2>{product?.name ?? "Explore current products"}</h2></div>
+          {product && <button type="button" className="icon-button round-button" aria-label={`View ${product.name.toLowerCase()}`} onClick={() => onDetails(product)}><Icon name="arrow" /></button>}
         </div>
       </div>
-      <div className="pricing-panel">
-        <div className="pricing-panel-title"><span>More quantity. Better value.</span><Icon name="layers" /></div>
-        <div className="pricing-tiers" role="group" aria-label="Choose preview quantity">
-          {[100, 500, 1000].map(value => <button type="button" key={value} aria-pressed={quantity === value} onClick={() => setQuantity(value)}>
-            <span>{value.toLocaleString("en-IN")} {product.unit === "piece" ? "pcs" : "kg"}</span>
-            <strong>{money(previewPrice(product.basePrice, value))}</strong>
-            <span>per {product.unit}</span>
-          </button>)}
-        </div>
-        <div className="quantity-row"><label htmlFor="preview-quantity">Your quantity</label><div className="quantity-control">
-          <button type="button" aria-label="Decrease preview quantity" disabled={quantity <= 100} onClick={() => setQuantity(Math.max(100, quantity - 10))}><Icon name="minus" /></button>
-          <input id="preview-quantity" type="number" min="100" max="10000" step="10" value={quantity} onChange={event => {
-            const value = event.target.valueAsNumber;
-            if (Number.isFinite(value)) setQuantity(Math.max(100, Math.min(10000, Math.round(value / 10) * 10)));
-          }} />
-          <button type="button" aria-label="Increase preview quantity" disabled={quantity >= 10000} onClick={() => setQuantity(Math.min(10000, quantity + 10))}><Icon name="plus" /></button>
-        </div></div>
-        <div className="preview-total" aria-live="polite" aria-atomic="true"><div><span>Product subtotal</span><small>Before tax and delivery</small></div><strong key={`${selected}-${quantity}`}>{money(unitPrice * quantity)}</strong></div>
-        <div className="preview-bottom"><span><Icon name="check" /> No order placed</span><button className="text-button" type="button" onClick={() => onDetails(product)}>View details<Icon name="chevron" /></button></div>
-      </div>
+      {product ? <LivePricing key={product.id} product={product} /> : <div className="pricing-panel"><HomeReadStatus read={read} empty={id ? "No published products in this category." : "Current categories are unavailable."} /><a className="text-button" href="/catalogue">Browse catalogue<Icon name="arrow" /></a></div>}
     </div>
   </div>;
 }
 
-function Hero({ onDetails }: { onDetails: (product: Product) => void }) {
+function LivePricing({ product }: { product: Product }) {
+  const read = useHomeRead<Detail>(`/products/${encodeURIComponent(product.id)}`);
+  return <div className="pricing-panel"><HomeReadStatus read={read} />{read.data && <PriceCalculator key={read.data.id} product={read.data} />}</div>;
+}
+
+function PriceCalculator({ product }: { product: Detail }) {
+  const [quantity, setQuantity] = useState(product.rules.moq);
+  const [revision, setRevision] = useState(0);
+  const configuration = exampleConfiguration(product);
+  const fingerprint = JSON.stringify([previewInput(product, quantity, configuration ?? {}), revision]);
+  const [result, setResult] = useState<{ fingerprint: string; price?: Price; error?: string } | null>(null);
+  const valid = configuration !== null && Number.isFinite(Number(quantity)) && Number(quantity) > 0;
+  useEffect(() => {
+    if (!valid) return;
+    const controller = new AbortController();
+    // Only this selected product is calculated. Rapid quantity edits are coalesced.
+    const timer = setTimeout(() => {
+      const [body] = JSON.parse(fingerprint);
+      api<Price>("/pricing/preview", { method: "POST", body, signal: controller.signal }).then(price => {
+        if (!controller.signal.aborted) setResult({ fingerprint, price });
+      }).catch(error => {
+        if (!controller.signal.aborted) setResult({ fingerprint, error: message(error) });
+      });
+    }, 350);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [fingerprint, valid]);
+  const current = result?.fingerprint === fingerprint ? result : null;
+  const pack = Number(product.rules.pack_size), minimum = Number(product.rules.moq);
+  const firstQuantity = Math.ceil(minimum / pack) * pack;
+  return <>
+    <div className="pricing-panel-title"><span>More quantity. Better value.</span><Icon name="layers" /></div>
+    <div className="pricing-tiers" role="group" aria-label="Listed quantity tiers. Options may change prices.">
+      {product.tiers.slice(0, 3).map(tier => <button type="button" key={tier.min_quantity} aria-pressed={Number(quantity) === Number(tier.min_quantity)} onClick={() => setQuantity(String(Math.ceil(Math.max(Number(tier.min_quantity), minimum) / pack) * pack))}>
+        <span>{Number(tier.min_quantity).toLocaleString("en-IN")}+ {product.unit}</span><strong>{money(tier.unit_price, product.currency)}</strong><span>listed / {product.unit}</span>
+      </button>)}
+    </div>
+    <p className="text-caption">Listed tiers {product.tax_inclusive ? "include" : "exclude"} tax. Options may change prices.</p>
+    <p className="text-caption">Example options: {configuration ? Object.entries(configuration).map(([key, value]) => `${product.schema.definitions[key].label}: ${value}`).join(", ") || "No options required" : "Choose a combination on the product page."}</p>
+    <div className="quantity-row"><label htmlFor="preview-quantity">Your quantity ({product.unit})</label><div className="quantity-control">
+      <button type="button" aria-label="Decrease preview quantity" disabled={!valid || Number(quantity) <= firstQuantity} onClick={() => setQuantity(String(Math.max(firstQuantity, Math.ceil(Number(quantity) / pack) * pack - pack)))}><Icon name="minus" /></button>
+      <input id="preview-quantity" type="number" min={minimum} step={pack} value={quantity} onChange={event => setQuantity(event.target.value)} />
+      <button type="button" aria-label="Increase preview quantity" disabled={!valid} onClick={() => setQuantity(String(Math.max(firstQuantity, Math.floor(Number(quantity) / pack) * pack + pack)))}><Icon name="plus" /></button>
+    </div></div>
+    <div className="preview-total" aria-live="polite" aria-atomic="true"><div><span>Product subtotal</span><small>Before tax and delivery</small></div><strong>{current?.price ? money(current.price.subtotal, current.price.currency) : valid && !current ? "Calculating…" : "Unavailable"}</strong></div>
+    <div role="status">{current?.error && <p className="detail-note">{current.error} <button className="text-button" type="button" onClick={() => setRevision(value => value + 1)}>Retry price</button></p>}{!valid && <p className="detail-note">Choose a valid quantity and configuration on the product page.</p>}{current?.price?.in_stock === false && <p className="detail-note">Requested quantity is not currently available.</p>}</div>
+    <div className="preview-bottom"><span><Icon name="check" /> Indicative. No stock reserved.</span><a className="text-button" href={productPath(product)}>Configure and order<Icon name="chevron" /></a></div>
+  </>;
+}
+
+function Hero({ onDetails, liveCategories }: { onDetails: (product: Product) => void; liveCategories: Category[] }) {
   return <section className="hero container" aria-labelledby="hero-heading">
     <div className="hero-copy">
       <h1 id="hero-heading">The right supply.<br />A better way to buy.</h1>
@@ -106,7 +147,7 @@ function Hero({ onDetails }: { onDetails: (product: Product) => void }) {
         <a className="button button-secondary" href="#how-it-works"><Icon name="play" />See how it works</a>
       </div>
     </div>
-    <PricingPreview onDetails={onDetails} />
+    <PricingPreview onDetails={onDetails} liveCategories={liveCategories} />
     <div className="hero-benefits">
       <span><Icon name="layers" />Pricing that scales with your order</span>
       <span><Icon name="message" />Direct supplier conversations</span>
@@ -127,48 +168,52 @@ function Categories({ onSelect }: { onSelect: (category: CategoryKey) => void })
   </section>;
 }
 
-function ProductCard({ product, onDetails }: { product: Product; onDetails: (product: Product) => void }) {
+function ProductCard({ product, onDetails, liveCategories }: { product: Product; onDetails: (product: Product) => void; liveCategories: Category[] }) {
+  const kind = artwork(product, liveCategories);
   return <article className="product-card">
-    <button className={`product-image tone-${product.category}`} onClick={() => onDetails(product)} type="button" aria-label={`View details for ${product.name}`}>
-      <ProductArt kind={product.category} /><span className="product-quick-view">Quick view<Icon name="plus" /></span>
+    <button className={`product-image tone-${kind}`} onClick={() => onDetails(product)} type="button" aria-label={`View details for ${product.name}. Illustrative artwork.`}>
+      <ProductArt kind={kind} /><span className="product-quick-view">Quick view<Icon name="plus" /></span>
     </button>
     <div className="product-card-body">
-      <span className="text-caption">{categories.find(item => item.key === product.category)?.name}</span>
+      <span className="text-caption">{liveCategories.find(item => item.id === product.category_id)?.name}</span>
       <h3><button type="button" onClick={() => onDetails(product)}>{product.name}</button></h3>
-      <div className="product-card-price"><span>From <strong>{money(previewPrice(product.basePrice, 1000))}</strong><span className="text-caption"> / {product.unit}</span></span><span className="text-caption">MOQ 100</span></div>
-      <p className="product-supplier">{product.supplier}</p>
+      <div className="product-card-price"><a className="text-button" href={productPath(product)}>Configure for price</a><span className="text-caption">{product.moq ? `MOQ ${Number(product.moq)} ${product.unit}` : "See minimum order"}</span></div>
+      <p className="product-supplier"><a className="text-button" href={`/suppliers/${encodeURIComponent(product.supplier_id)}`}>View supplier</a></p>
     </div>
   </article>;
 }
 
-function Catalogue({ category, onCategory, supplier, onSupplier, onDetails }: {
+function Catalogue({ category, onCategory, onDetails, liveCategories }: {
   category: CategoryKey | "all"; onCategory: (category: CategoryKey | "all") => void;
-  supplier: string; onSupplier: (supplier: string) => void; onDetails: (product: Product) => void;
+  onDetails: (product: Product) => void; liveCategories: Category[];
 }) {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
-  const [expanded, setExpanded] = useState(false);
-  const filtered = products.filter(product => (category === "all" || product.category === category) &&
-    (!supplier || product.supplier === supplier) && `${product.name} ${product.supplier} ${categories.find(item => item.key === product.category)?.name}`.toLowerCase().includes(search.toLowerCase()));
-  const visible = expanded || category !== "all" || search || supplier ? filtered : filtered.slice(0, 4);
-  function submit(event: FormEvent) { event.preventDefault(); setSearch(query.trim()); setExpanded(true); }
+  const id = categoryId(liveCategories, category);
+  const ready = liveCategories.length > 0 && (category === "all" || !!id);
+  const read = useHomeRead<Page<Product>>(ready ? productsPath(id, search) : null);
+  const visible = read.data?.items ?? [];
+  const destination = new URLSearchParams();
+  if (id) destination.set("category_id", id);
+  if (search) destination.set("q", search);
+  function submit(event: FormEvent) { event.preventDefault(); setSearch(query.trim()); }
 
   return <section className="catalogue-section section" id="products" aria-labelledby="products-heading">
     <div className="container">
       <div className="section-heading"><div><h2 id="products-heading">Small parts. Big possibilities.</h2><p>A closer look at what your next order could be.</p></div><form className="catalogue-search" role="search" onSubmit={submit}>
-        <label className="sr-only" htmlFor="product-search">Search the demonstration catalogue</label>
-        <Icon name="search" /><input id="product-search" type="search" placeholder="Find a product…" value={query} onChange={event => { setQuery(event.target.value); if (!event.target.value) setSearch(""); }} />
+        <label className="sr-only" htmlFor="product-search">Search published products</label>
+        <Icon name="search" /><input id="product-search" type="search" maxLength={100} placeholder="Find a product…" value={query} onChange={event => { setQuery(event.target.value); if (!event.target.value) setSearch(""); }} />
         <button type="submit" className="icon-button" aria-label="Search products"><Icon name="arrow" /></button>
       </form></div>
       <div className="catalogue-filters" role="group" aria-label="Filter products by category">
-        <button type="button" aria-pressed={category === "all"} onClick={() => { onCategory("all"); onSupplier(""); setExpanded(false); }}>All products</button>
-        {categories.map(item => <button key={item.key} type="button" aria-pressed={category === item.key} onClick={() => { onCategory(item.key); setExpanded(true); }}>{item.short}</button>)}
+        <button type="button" aria-pressed={category === "all"} onClick={() => onCategory("all")}>All products</button>
+        {categories.map(item => <button key={item.key} type="button" disabled={!categoryId(liveCategories, item.key)} aria-pressed={category === item.key} onClick={() => onCategory(item.key)}>{item.short}</button>)}
       </div>
-      {supplier && <div className="active-filter">Products from {supplier}<button type="button" className="text-button" onClick={() => onSupplier("")}>Clear supplier<Icon name="close" /></button></div>}
-      <div className="catalogue-result-status sr-only" role="status">{filtered.length} matching products{search ? ` for ${search}` : ""}</div>
-      {visible.length > 0 ? <div className="product-grid">{visible.map(product => <ProductCard key={product.id} product={product} onDetails={onDetails} />)}</div> :
-        <div className="catalogue-empty"><Icon name="search" /><h3>No products found</h3><p>Try a different product name or clear the filters.</p><button className="button button-secondary" type="button" onClick={() => { setSearch(""); setQuery(""); onCategory("all"); onSupplier(""); }}>Clear filters</button></div>}
-      <div className="catalogue-footnote"><span>Demo catalogue. Prices shown at 1,000 units, before tax and delivery.</span>{!expanded && category === "all" && !search && !supplier && <button type="button" className="text-button" onClick={() => setExpanded(true)}>Explore all products<Icon name="arrow" /></button>}</div>
+      <HomeReadStatus read={read} empty={!ready ? "Current categories are unavailable. Browse the catalogue or retry categories below." : undefined} />
+      {read.data && <div className="catalogue-result-status sr-only" role="status">{read.data.total} matching products{search ? ` for ${search}` : ""}</div>}
+      {visible.length > 0 ? <div className="product-grid">{visible.map(product => <ProductCard key={product.id} product={product} onDetails={onDetails} liveCategories={liveCategories} />)}</div> :
+        read.data && <div className="catalogue-empty"><Icon name="search" /><h3>No products found</h3><p>Try a different name or category. Signed-in supplier access can be limited to your own products. Use a buyer workspace to source from other suppliers.</p><a className="text-button" href="/workspaces">Choose buyer workspace</a><button className="button button-secondary" type="button" onClick={() => { setSearch(""); setQuery(""); onCategory("all"); }}>Clear filters</button></div>}
+      <div className="catalogue-footnote"><span>Published catalogue. Illustrative artwork. Configure for current quantity pricing.</span><a className="text-button" href={`/catalogue${destination.size ? `?${destination}` : ""}`}>Explore all products<Icon name="arrow" /></a></div>
     </div>
   </section>;
 }
@@ -217,14 +262,14 @@ function BuyingGuide() {
   </section>;
 }
 
-function Suppliers({ onSelect }: { onSelect: (supplier: string) => void }) {
+function Suppliers({ category, liveCategories }: { category: CategoryKey | "all"; liveCategories: Category[] }) {
+  const id = categoryId(liveCategories, category);
+  const read = useHomeRead<Page<Supplier>>(liveCategories.length && (category === "all" || id) ? `/suppliers?page=1&limit=2${id ? `&category_id=${encodeURIComponent(id)}` : ""}` : null);
   return <section className="suppliers-section section container" id="suppliers" aria-labelledby="suppliers-heading">
-    <div className="section-heading"><h2 id="suppliers-heading">Good business.<br />Real conversations.</h2><p>Get to know the people behind the products.<br className="desktop-break" /> Start with our demonstration supplier profiles.</p></div>
+    <div className="section-heading"><h2 id="suppliers-heading">Good business.<br />Real conversations.</h2><p>Get to know the people behind the products.<br className="desktop-break" /> {id ? `Suppliers in ${liveCategories.find(item => item.id === id)?.name}.` : "Explore published supplier profiles."}</p></div>
+    <HomeReadStatus read={read} empty={read.data && !read.data.items.length ? "No published suppliers in this category. Try another category." : !liveCategories.length ? "Supplier categories are unavailable." : undefined} />
     <div className="supplier-grid">
-      {[
-        { name: "Parsh Industrial Supply", initials: "pi", description: "Packaging, workwear and components for the way your business works.", categories: "Industrial supplies, packaging and more" },
-        { name: "Atlas Wholesale Co.", initials: "aw", description: "Everyday business essentials, from your first box to your next bulk order.", categories: "Food ingredients, hospitality and more" },
-      ].map(supplier => <article className="supplier-card" key={supplier.name}><div className="supplier-card-top"><div className="supplier-monogram" aria-hidden="true">{supplier.initials}</div><span className="supplier-demo-label">Demo supplier</span></div><h3>{supplier.name}</h3><p>{supplier.description}</p><div className="supplier-card-bottom"><span>{supplier.categories}</span><a className="text-button" href="#products" onClick={() => onSelect(supplier.name)}>View products<Icon name="arrow" /></a></div></article>)}
+      {(read.data?.items ?? []).map(supplier => <article className="supplier-card" key={supplier.company_id}><div className="supplier-card-top"><div className="supplier-monogram" aria-hidden="true">{supplier.public_name.split(/\s+/).slice(0, 2).map(word => word[0]).join("").toLowerCase()}</div><span className="supplier-demo-label">Catalogue supplier</span></div><h3>{supplier.public_name}</h3><p>{supplier.description}</p><div className="supplier-card-bottom"><span>{supplier.category_ids.map(value => liveCategories.find(item => item.id === value)?.name).filter(Boolean).join(", ")}</span><a className="text-button" href={`/suppliers/${encodeURIComponent(supplier.company_id)}`}>View products<Icon name="arrow" /></a></div></article>)}
     </div>
     <div className="closing-line"><div><h3>Your next order starts here.</h3><p>Find the supplies for whatever comes next.</p></div><a href="#products" className="button button-primary">Explore products<Icon name="arrow" /></a></div>
   </section>;
@@ -234,18 +279,21 @@ function Footer() {
   return <footer className="site-footer"><div className="container"><div className="footer-main"><div className="footer-brand"><Brand /><p>A better way to buy<br />for the business you’re building.</p></div><div className="footer-link-group"><h2>Explore</h2><a href="#categories">Categories</a><a href="#products">Products</a><a href="#suppliers">Suppliers</a></div><div className="footer-link-group"><h2>Buying with PT Market</h2><a href="#how-it-works">How it works</a><a href="#pricing-preview">Try quantity pricing</a><a href="#top">Back to top<Icon name="arrow" /></a></div></div><div className="footer-bottom"><span>© 2026 PT Market</span><span>Assignment demonstration. No real payments on this page.</span><span>Made for business.</span></div></div></footer>;
 }
 
-function ProductDetails({ product, onClose }: { product: Product | null; onClose: () => void }) {
+function ProductDetails({ product, onClose, liveCategories }: { product: Product | null; onClose: () => void; liveCategories: Category[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const read = useHomeRead<Detail>(product ? `/products/${encodeURIComponent(product.id)}` : null);
   useEffect(() => {
     if (product && !dialog.current?.open) dialog.current?.showModal();
     if (!product && dialog.current?.open) dialog.current?.close();
   }, [product]);
   return <dialog className="product-dialog" ref={dialog} aria-labelledby="product-dialog-title" onClose={onClose} onClick={event => { if (event.target === dialog.current) onClose(); }}>
     {product && <><button className="icon-button dialog-close" type="button" aria-label="Close product details" onClick={onClose}><Icon name="close" /></button>
-      <div className={`dialog-art tone-${product.category}`}><ProductArt kind={product.category} /><span>Illustrative product artwork</span></div>
-      <div className="dialog-content"><span className="text-caption">{categories.find(item => item.key === product.category)?.name}</span><h2 id="product-dialog-title">{product.name}</h2><p>{product.description}</p><p className="dialog-supplier">Supplied by {product.supplier}</p>
-        <table className="detail-tiers"><caption>Indicative quantity pricing, before tax and delivery</caption><thead><tr><th scope="col">Quantity</th><th scope="col">Price per {product.unit}</th></tr></thead><tbody>{[100, 500, 1000].map(quantity => <tr key={quantity}><td>{quantity.toLocaleString("en-IN")}+</td><td>{money(previewPrice(product.basePrice, quantity))}</td></tr>)}</tbody></table>
-        <p className="detail-note">Minimum order 100 {product.unit === "kg" ? "kg" : "pieces"}. Order in multiples of 10. This is a catalogue preview; ordering and account screens are not part of this page.</p>
+      <div className={`dialog-art tone-${artwork(product, liveCategories)}`}><ProductArt kind={artwork(product, liveCategories)} /><span>Illustrative product artwork</span></div>
+      <div className="dialog-content"><span className="text-caption">{liveCategories.find(item => item.id === product.category_id)?.name}</span><h2 id="product-dialog-title">{product.name}</h2><p>{product.description}</p><p className="dialog-supplier"><a className="text-button" href={`/suppliers/${encodeURIComponent(product.supplier_id)}`}>View supplier</a></p>
+        <HomeReadStatus read={read} />
+        {read.data && <><table className="detail-tiers"><caption>Listed quantity pricing, {read.data.tax_inclusive ? "including" : "excluding"} tax. Options may change prices.</caption><thead><tr><th scope="col">Quantity</th><th scope="col">Price per {product.unit}</th></tr></thead><tbody>{read.data.tiers.map(tier => <tr key={tier.min_quantity}><td>{Number(tier.min_quantity).toLocaleString("en-IN")}+</td><td>{money(tier.unit_price, read.data!.currency)}</td></tr>)}</tbody></table>
+        <p className="detail-note">Minimum order {Number(read.data.rules.moq)} {product.unit}. Order in multiples of {Number(read.data.rules.pack_size)}. Configure your options and review server-calculated pricing before ordering. Delivery is confirmed in the supplier quotation.</p></>}
+        <a className="button button-primary" href={productPath(product)}>Configure and order<Icon name="arrow" /></a>
         <button className="button button-secondary" type="button" onClick={onClose}>Back to browsing<Icon name="arrow" /></button>
       </div>
     </>}
@@ -254,20 +302,22 @@ function ProductDetails({ product, onClose }: { product: Product | null; onClose
 
 export function Homepage() {
   const [category, setCategory] = useState<CategoryKey | "all">("all");
-  const [supplier, setSupplier] = useState("");
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const categoryRead = useHomeRead<Category[]>("/categories");
+  const liveCategories = categoryRead.data ?? [];
   return <>
     <a className="skip-link" href="#main">Skip to content</a>
     <div id="top" />
     <Header />
     <main id="main">
-      <Hero onDetails={setSelectedProduct} />
-      <Categories onSelect={value => { setCategory(value); setSupplier(""); }} />
-      <Catalogue category={category} onCategory={setCategory} supplier={supplier} onSupplier={setSupplier} onDetails={setSelectedProduct} />
+      <Hero onDetails={setSelectedProduct} liveCategories={liveCategories} />
+      <Categories onSelect={setCategory} />
+      <div className="container"><HomeReadStatus read={categoryRead} /></div>
+      <Catalogue category={category} onCategory={setCategory} onDetails={setSelectedProduct} liveCategories={liveCategories} />
       <BuyingGuide />
-      <Suppliers onSelect={value => { setSupplier(value); setCategory("all"); }} />
+      <Suppliers category={category} liveCategories={liveCategories} />
     </main>
     <Footer />
-    <ProductDetails product={selectedProduct} onClose={() => setSelectedProduct(null)} />
+    <ProductDetails product={selectedProduct} onClose={() => setSelectedProduct(null)} liveCategories={liveCategories} />
   </>;
 }

@@ -5,6 +5,7 @@ import { api, message } from "./api";
 import { ActionForm, Brand, Field, Notice, PasswordField } from "./ui";
 import { Icon } from "../home/icons";
 import { safeReturnPath } from "../../server/browser/return-path";
+import { useSessionProfile } from "../home/live";
 
 export type AuthMode = "login" | "signup" | "verify-email" | "forgot-password" | "reset-password" | "callback";
 const titles: Record<AuthMode, [string, string]> = {
@@ -17,11 +18,19 @@ const titles: Record<AuthMode, [string, string]> = {
 };
 
 export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
+  const session = useSessionProfile();
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [error, setError] = useState(""), [status, setStatus] = useState("");
   const [email, setEmail] = useState(""), [cooldown, setCooldown] = useState(0);
   const [linkReady, setLinkReady] = useState(initialMode !== "reset-password");
   const started = useRef(false);
+  const entryMode = mode === "login" || mode === "signup";
+  useEffect(() => {
+    // Recovery, reset, verification and callback sessions must finish their own flow.
+    if (entryMode && session.state === "authenticated" && session.profile?.status === "active") {
+      location.replace(safeReturnPath(new URLSearchParams(location.search).get("returnTo")));
+    }
+  }, [entryMode, session.state, session.profile]);
   useEffect(() => {
     if (!cooldown) return;
     const timer = setTimeout(() => setCooldown(cooldown - 1), 1000);
@@ -53,7 +62,11 @@ export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
       <div className="auth-title-mark"><Icon name={mode === "verify-email" || mode === "forgot-password" ? "message" : "box"} /></div>
       <h1>{title}</h1><p className="auth-subtitle">{subtitle}</p>
       {error && <Notice tone="error">{error}</Notice>}
-      {status ? <div className="auth-result"><Notice tone="success">{status}</Notice><a className="button button-primary" href={mode === "callback" ? "/workspaces" : "/login"}>{mode === "callback" ? "Continue to your workspace" : "Back to sign in"}<Icon name="arrow" /></a></div> :
+      {entryMode && session.state !== "guest" ? <div className="auth-result">
+        {session.state === "error" ? <><Notice tone="error">{session.error}</Notice><button className="button button-secondary" type="button" onClick={() => void session.refresh()}>Try again</button></> :
+        session.profile && session.profile.status !== "active" ? <Notice tone="error" title="This account is unavailable.">Workspace access is restricted. Contact the platform administrator for a review.</Notice> :
+        <p role="status">{session.state === "authenticated" ? "Opening your workspace…" : "Checking your session…"}</p>}
+      </div> : status ? <div className="auth-result"><Notice tone="success">{status}</Notice><a className="button button-primary" href={mode === "callback" ? "/workspaces" : "/login"}>{mode === "callback" ? "Continue to your workspace" : "Back to sign in"}<Icon name="arrow" /></a></div> :
       mode === "callback" ? <div className="auth-result">{!error && <span className="app-spinner" aria-label="Checking account link" />}{error && <><a className="button button-secondary" href="/verify-email">Request another email</a><a className="text-button" href="/forgot-password">Reset your password</a></>}</div> :
       mode === "verify-email" ? <>
         <Notice>Check your spam folder too. Keep this page open if you need to request another link.</Notice>
@@ -74,7 +87,8 @@ export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
         const userEmail = String(data.get("email")); setEmail(userEmail);
         if (mode === "login") {
           await api("/auth/login", { method: "POST", body: { email: userEmail, password: data.get("password") } });
-          location.assign(safeReturnPath(new URLSearchParams(location.search).get("returnTo")));
+          // Re-read the server profile before redirecting; never infer identity from a write.
+          await session.refresh();
         } else if (mode === "signup") {
           await api("/auth/signup", { method: "POST", body: { display_name: data.get("display_name"), email: userEmail, password: data.get("password") } });
           setMode("verify-email");
@@ -89,7 +103,7 @@ export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
         {mode === "signup" && <><PasswordField label="Confirm password" name="confirm_password" /><p className="field-hint">Use at least 12 characters. You’ll choose your business type after confirming your email.</p></>}
         {mode === "login" && <div className="auth-form-link"><a href="/forgot-password">Forgot password?</a></div>}
       </ActionForm>}
-      {!["verify-email", "callback", "reset-password"].includes(mode) && !status && <p className="auth-switch">{mode === "login" ? <>New to PT Market? <a href="/signup">Create an account</a></> : <>Already have an account? <a href="/login">Sign in</a></>}</p>}
+      {!["verify-email", "callback", "reset-password"].includes(mode) && (!entryMode || session.state === "guest") && !status && <p className="auth-switch">{mode === "login" ? <>New to PT Market? <a href="/signup">Create an account</a></> : <>Already have an account? <a href="/login">Sign in</a></>}</p>}
       <div className="auth-security"><Icon name="shield" /><span>Business buying, with your details protected.</span></div>
     </main>
     <footer className="auth-footer"><span>© 2026 PT Market</span><span>Made for the business you’re building.</span></footer>

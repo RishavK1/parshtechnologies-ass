@@ -1,30 +1,30 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { categories, money, previewPrice, products } from "../src/components/home/catalogue.ts";
+import { categories, categoryId, money, productsPath } from "../src/components/home/catalogue.ts";
 
-test("homepage catalogue represents all six categories with two demonstration products each", () => {
+test("homepage retains six equally represented category artwork destinations resolved from live IDs", () => {
   assert.equal(categories.length, 6);
   assert.equal(new Set(categories.map(category => category.key)).size, 6);
-  assert.equal(new Set(products.map(product => product.id)).size, 12);
-  for (const category of categories) assert.equal(products.filter(product => product.category === category.key).length, 2);
-  for (const product of products) {
-    assert.ok(Number.isFinite(product.basePrice) && product.basePrice > 0);
-    assert.ok(product.description.length > 20);
-    assert.match(product.id, /^[a-f0-9-]{36}$/);
+  const live = categories.map((category, index) => ({ id: `server-category-${index}`, name: category.name, slug: category.slug }));
+  for (const [index, category] of categories.entries()) {
+    assert.equal(categoryId(live, category.key), `server-category-${index}`);
+    assert.equal(categoryId([], category.key), undefined, "missing categories never fall back to snapshot IDs");
   }
 });
 
-test("indicative homepage tiers match the existing hosted demonstration catalogue", () => {
-  assert.equal(previewPrice(18, 100), 18);
-  assert.equal(previewPrice(18, 490), 18);
-  assert.equal(previewPrice(18, 500), 16.56);
-  assert.equal(previewPrice(18, 990), 16.56);
-  assert.equal(previewPrice(18, 1000), 15.3);
-  assert.equal(previewPrice(6, 1000), 5.1);
-  assert.equal(previewPrice(420, 1000), 357);
+test("homepage initial products use bounded server pagination, not static prices or discount tiers", () => {
+  const request = new URL(productsPath(), "https://market.example");
+  assert.equal(request.pathname, "/products");
+  assert.equal(request.searchParams.get("page"), "1");
+  assert.equal(request.searchParams.get("limit"), "4");
+  assert.equal(request.searchParams.has("category_id"), false);
+  assert.equal(request.searchParams.has("price"), false);
+  assert.equal(request.searchParams.has("quantity"), false);
 });
 
 test("homepage monetary labels format paise and INR consistently", () => {
   assert.equal(money(16.56), "₹16.56");
   assert.equal(money(8280), "₹8,280.00");
+  assert.equal(money("16.56"), "₹16.56", "server decimal strings retain paise");
+  assert.equal(money("16.56", "USD"), "$16.56");
 });

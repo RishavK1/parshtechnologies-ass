@@ -4,7 +4,7 @@ import { adminOnly } from "../auth.ts";
 import { route } from "../http/router.ts";
 import type { Route } from "../http/router.ts";
 import { one, paginate, param } from "../shared/queries.ts";
-import { requireValue } from "../shared/errors.ts";
+import { parse, requireValue } from "../shared/errors.ts";
 import { runWorker } from "./worker.ts";
 import { audit } from "../shared/audit.ts";
 
@@ -22,12 +22,30 @@ export const jobRoutes: Route[] = [
   }),
   route("GET", "/admin/jobs", "admin", "Durable job state and failure codes", async ctx => {
     adminOnly(ctx.actor);
-    return paginate(ctx.db, "SELECT id,kind,entity_id,state,attempts,max_attempts,run_at,lease_until,last_error_code FROM market.background_jobs ORDER BY created_at DESC,id", [], ctx.query);
+    const input = parse(z.object({ state: z.enum(["pending", "running", "completed", "failed"]).optional(),
+      kind: z.enum(["document", "notification"]).optional() }), ctx.query);
+    return paginate(ctx.db, `SELECT id,kind,entity_id,state,attempts,max_attempts,run_at,lease_until,last_error_code,created_at,completed_at
+      FROM market.background_jobs WHERE ($1::text IS NULL OR state=$1) AND ($2::text IS NULL OR kind=$2)
+      ORDER BY created_at DESC,id`, [input.state ?? null, input.kind ?? null], ctx.query);
+  }),
+  route("GET", "/admin/jobs/:jobId", "admin", "Redacted job detail and document context", async ctx => {
+    adminOnly(ctx.actor);
+    const job = await one(ctx.db, `SELECT id,kind,entity_id,state,attempts,max_attempts,run_at,lease_until,last_error_code,created_at,completed_at
+      FROM market.background_jobs WHERE id=$1`, [param(ctx, "jobId")]);
+    const document = job.kind === "document" ? (await ctx.db.query(`SELECT id,checkout_id,order_id,type,version,series_number,
+      state,filename,error_code,created_at FROM market.documents WHERE id=$1`, [job.entity_id])).rows[0] ?? null : null;
+    return { ...job, document };
   }),
   route("GET", "/admin/events/failed", "admin", "Poisoned event diagnostics", async ctx => {
     adminOnly(ctx.actor);
     return paginate(ctx.db, `SELECT f.event_id,f.error_code,f.attempts,e.kind,e.entity_id FROM market.event_failures f
       JOIN market.domain_events e ON e.id=f.event_id ORDER BY f.event_id`, [], ctx.query);
+  }),
+  route("GET", "/admin/events/:eventId", "admin", "Event dispatch metadata without private payload", async ctx => {
+    adminOnly(ctx.actor);
+    return one(ctx.db, `SELECT e.id,e.kind,e.entity_id,e.created_at,f.error_code,f.attempts,c.processed_at
+      FROM market.domain_events e LEFT JOIN market.event_failures f ON f.event_id=e.id
+      LEFT JOIN market.event_consumptions c ON c.event_id=e.id WHERE e.id=$1`, [param(ctx, "eventId")]);
   }),
   route("POST", "/admin/events/:eventId/retry", "admin", "Retry failed event dispatch after correcting its cause", async ctx => {
     adminOnly(ctx.actor);
@@ -46,8 +64,17 @@ export const jobRoutes: Route[] = [
   }),
   route("GET", "/admin/notifications", "admin", "Redacted recorded-not-delivered notification audit", async ctx => {
     adminOnly(ctx.actor);
+    const input = parse(z.object({ state: z.enum(["pending", "recorded", "failed", "accepted", "uncertain"]).optional() }), ctx.query);
     return paginate(ctx.db, `SELECT id,event_id,recipient_company_id,state,provider_reference,last_error_code,created_at,recorded_at
-      FROM market.notification_outbox ORDER BY created_at DESC,id`, [], ctx.query);
+      FROM market.notification_outbox WHERE ($1::text IS NULL OR state=$1) ORDER BY created_at DESC,id`, [input.state ?? null], ctx.query);
+  }),
+  route("GET", "/admin/notifications/:notificationId", "admin", "Redacted per-recipient SMTP acceptance audit", async ctx => {
+    adminOnly(ctx.actor);
+    const notification = await one(ctx.db, `SELECT id,event_id,recipient_company_id,state,provider_reference,last_error_code,created_at,recorded_at
+      FROM market.notification_outbox WHERE id=$1`, [param(ctx, "notificationId")]);
+    const deliveries = await paginate(ctx.db, `SELECT user_id,state,accepted_at FROM market.notification_deliveries
+      WHERE notification_id=$1 ORDER BY user_id`, [notification.id], ctx.query);
+    return { ...notification, deliveries, delivery_semantics: "accepted means SMTP acceptance, not inbox delivery; sending/uncertain require manual review, not blind resend" };
   }),
   route("POST", "/admin/notifications/:notificationId/retry", "admin", "Retry a failed notification job", async ctx => {
     adminOnly(ctx.actor);

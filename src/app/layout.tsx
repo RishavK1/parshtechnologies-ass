@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { ConfirmationProvider } from "../components/workspace/confirmation";
+import { SessionProfileProvider } from "../components/home/live";
 import "./globals.css";
 import "./workspace.css";
 import "./phase2.css";
@@ -26,5 +27,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return <html lang="en" className={inter.variable}><body><ConfirmationProvider>{children}</ConfirmationProvider></body></html>;
+  return <html lang="en" className={inter.variable}><body><SessionProfileProvider><ConfirmationProvider>{children}</ConfirmationProvider></SessionProfileProvider></body></html>;
 }

@@ -1,12 +1,22 @@
 import { z } from "zod";
 import { route } from "../http/router.ts";
 import type { Route } from "../http/router.ts";
-import { adminOnly, signedIn } from "../auth.ts";
+import { adminOnly, companyAccess, signedIn } from "../auth.ts";
 import { command, event, scopedOrder } from "../commerce/shared.ts";
 import { one, paginate, param } from "../shared/queries.ts";
-import { requireValue } from "../shared/errors.ts";
+import { parse, requireValue } from "../shared/errors.ts";
+import { id } from "../shared/validation.ts";
 
 export const disputeRoutes: Route[] = [
+  route("GET", "/admin/disputes", "admin", "Paginated platform dispute queue", async ctx => {
+    adminOnly(ctx.actor);
+    const input = parse(z.object({ state: z.enum(["open", "resolved"]).optional(), order_id: id.optional(), company_id: id.optional() }), ctx.query);
+    return paginate(ctx.db, `SELECT d.id,d.order_id,d.opened_by,d.reason,d.state,d.resolution,d.resolved_by,d.created_at,
+      o.buyer_id,o.supplier_id FROM market.disputes d JOIN market.orders o ON o.id=d.order_id
+      WHERE ($1::text IS NULL OR d.state=$1) AND ($2::uuid IS NULL OR d.order_id=$2)
+      AND ($3::uuid IS NULL OR o.buyer_id=$3 OR o.supplier_id=$3) ORDER BY d.created_at DESC,d.id`,
+    [input.state ?? null, input.order_id ?? null, input.company_id ?? null], ctx.query);
+  }),
   route("GET", "/orders/:orderId/disputes", "buyer/supplier-member/admin", "Order dispute history", async ctx => {
     const { order } = await scopedOrder(ctx, param(ctx, "orderId"));
     return paginate(ctx.db, "SELECT * FROM market.disputes WHERE order_id=$1 ORDER BY created_at,id", [order.id], ctx.query);
@@ -51,7 +61,12 @@ export const disputeRoutes: Route[] = [
     const suppliers = await ctx.db.query(`SELECT 1 FROM market.memberships m JOIN market.companies c ON c.id=m.company_id
       WHERE m.user_id=$1 AND c.kind='supplier' AND c.status='active' LIMIT 1`, [actor.id]);
     requireValue(suppliers.rows.length > 0, 403, "SUPPLIER_REQUIRED", "Supplier membership is required.");
-    return paginate(ctx.db, "SELECT * FROM market.supplier_settlements ORDER BY id", [], ctx.query);
+    const companyId = ctx.query.company_id === undefined ? null : parse(id, ctx.query.company_id);
+    if (companyId) {
+      const company = await companyAccess(ctx.db, actor, companyId);
+      requireValue(company.kind === "supplier" && company.member_role, 403, "SUPPLIER_REQUIRED", "Select your supplier business.");
+    }
+    return paginate(ctx.db, "SELECT * FROM market.supplier_settlements WHERE ($1::uuid IS NULL OR supplier_id=$1) ORDER BY id", [companyId], ctx.query);
   }),
   route("GET", "/admin/settlements", "admin", "Platform settlement ledger", async ctx => {
     adminOnly(ctx.actor);

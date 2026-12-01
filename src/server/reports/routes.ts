@@ -26,7 +26,7 @@ const condition = `($1::timestamptz IS NULL OR o.created_at>=$1) AND ($2::timest
 async function overview(ctx: Context, supplier: boolean) {
   const input = await scope(ctx, supplier);
   const args = [input.date_from ?? null, input.date_to ?? null, input.supplier_id ?? null];
-  const totals = await one(ctx.db, `SELECT count(*)::integer AS confirmed_orders,
+   const totals = await one(ctx.db, `SELECT count(*) FILTER(WHERE o.state<>'cancelled')::integer AS confirmed_orders,
     COALESCE(sum((o.snapshot->>'subtotal')::numeric) FILTER(WHERE o.state<>'cancelled'),0)::text AS gmv,
     COALESCE(sum(c.amount) FILTER(WHERE c.state='recorded'),0)::text AS commission
     FROM market.orders o LEFT JOIN market.commission_entries c ON c.order_id=o.id WHERE ${condition}`, args);
@@ -37,7 +37,9 @@ async function overview(ctx: Context, supplier: boolean) {
     FROM market.orders o JOIN market.order_items i ON i.order_id=o.id
     WHERE ${condition} AND o.state<>'cancelled' GROUP BY i.snapshot->>'unit' ORDER BY unit`, args)).rows;
   return { currency: "INR", ...totals, fill_rate_by_unit: fill,
-    definitions: { gmv: "Non-cancelled merchandise subtotal; tax/delivery excluded; credit included", commission: "Non-void ledger entries", fill_rate: "Delivered/settled quantity divided by non-cancelled confirmed quantity, per unit" } };
+    definitions: { confirmed_orders: "Non-cancelled confirmed orders", date_scope: "Inclusive order creation timestamps (date_from/date_to)",
+      gmv: "Non-cancelled merchandise subtotal; tax/delivery excluded; credit included", commission: "Recorded ledger entries; not evidence of funds received or paid",
+      fill_rate: "Delivered/settled quantity divided by non-cancelled confirmed quantity, per unit" } };
 }
 
 async function exportOrders(ctx: Context) {

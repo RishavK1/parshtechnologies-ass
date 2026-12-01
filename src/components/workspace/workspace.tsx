@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { WorkspaceLink as Link, WorkspaceNavigation, useWorkspacePending, useWorkspaceStalled } from "./navigation";
-import { api, message, RequestError } from "./api";
+import { api, AUTH_INVALID_EVENT, message, RequestError } from "./api";
 import type { Profile } from "./api";
 import { ActionForm, Brand, Empty, Field, Loading, Notice, Panel, PasswordField, Status } from "./ui";
 import { Icon } from "../home/icons";
@@ -12,11 +12,14 @@ import { VerificationScreen, AdminVerifications } from "./verification";
 import { PhaseTwoView, buyerSections, supplierSections, adminSections } from "../phase2/router";
 import { WorkspaceDashboard } from "../phase2/dashboard";
 import { requestNavigation } from "./guard";
+import { PhaseThreeView, phaseThreeAdminSections, phaseThreeBuyerSections, phaseThreeSupplierSections } from "../phase3/router";
 
 const titles: Record<string, string> = { overview: "Overview", business: "Business details", addresses: "Addresses", team: "Team & approvers", verification: "Business verification", account: "Your account", verifications: "Verification reviews", catalogue: "Product catalogue", suppliers: "Supplier directory", "saved-lists": "Saved lists", cart: "Your cart", "quick-order": "Quick order", products: "Your products", inventory: "Inventory", "supplier-profile": "Public supplier profile", delivery: "Delivery terms", rfqs: "Quotation requests", quotations: "Purchase quotations", checkouts: "Checkout", orders: "Orders", disputes: "Order dispute", funding: "Funding reviews" };
 const nav = [["overview", "Overview", "layers"], ["business", "Business details", "box"], ["addresses", "Addresses", "truck"], ["team", "Team & approvers", "users"], ["verification", "Verification", "shield"]] as const;
 const buyerNav = [["overview", "Overview", "layers"], ["catalogue", "Catalogue", "search"], ["suppliers", "Suppliers", "users"], ["saved-lists", "Saved lists", "document"], ["cart", "Cart", "box"], ["quick-order", "Quick order", "plus"], ["rfqs", "Quotation requests", "message"], ["quotations", "Purchase quotations", "document"], ["checkouts", "Checkouts", "box"], ["orders", "Orders", "truck"]] as const;
 const supplierNav = [["overview", "Overview", "layers"], ["products", "Products", "box"], ["inventory", "Inventory", "sliders"], ["rfqs", "Quotation requests", "message"], ["orders", "Orders", "truck"], ["supplier-profile", "Public profile", "users"], ["delivery", "Delivery terms", "document"]] as const;
+const adminNav = [["overview", "Overview", "layers"], ["verifications", "Verification reviews", "shield"], ["orders", "Orders", "truck"], ["funding", "Funding reviews", "document"], ["disputes", "Disputes", "message"], ["reconciliation", "Payment reconciliation", "sliders"], ["settlements", "Settlements", "document"], ["users", "Users", "users"], ["businesses", "Businesses", "box"], ["categories", "Categories & rules", "layers"], ["commissions", "Commissions", "sliders"], ["operations", "Jobs & notifications", "sliders"], ["documents", "Document recovery", "document"], ["reports", "Reports & exports", "document"], ["audit", "Audit history", "shield"]] as const;
+Object.assign(titles, { imports: "Bulk imports", users: "Users", businesses: "Businesses", categories: "Categories & rules", commissions: "Commissions", audit: "Audit history", reconciliation: "Payment reconciliation", settlements: "Settlements", operations: "Jobs & notifications", documents: "Document recovery", reports: "Reports & exports", disputes: "Disputes" });
 
 export function Workspace() {
   return <WorkspaceNavigation><WorkspaceContent /></WorkspaceNavigation>;
@@ -28,29 +31,55 @@ function WorkspaceContent() {
   const pending = useWorkspacePending();
   const stalled = useWorkspaceStalled();
   const [profile, setProfile] = useState<Profile | null>(null), [error, setError] = useState(""), [mobile, setMobile] = useState(false);
+  const authInvalid = useRef(false);
   const id = segments[0], page = segments[1] ?? "overview";
   const admin = id === "admin", account = id === "account";
   const company = profile?.memberships.find(item => item.company_id === id);
-  async function reload() { setProfile(await api<Profile>("/me")); }
+  async function reload() { const value = await api<Profile>("/me"); if (!authInvalid.current) setProfile(value); }
   useEffect(() => { setMobile(false); }, [pathname]);
+  useEffect(() => {
+    const invalidate = (event: Event) => {
+      const failure = (event as CustomEvent<RequestError>).detail;
+      if (authInvalid.current) return;
+      authInvalid.current = true;
+      setProfile(null); setMobile(false);
+      if (failure.status === 403 && failure.code === "ACCOUNT_SUSPENDED") setError(failure.message);
+      else location.replace("/login?returnTo=" + encodeURIComponent(location.pathname + location.search));
+    };
+    window.addEventListener(AUTH_INVALID_EVENT, invalidate);
+    return () => window.removeEventListener(AUTH_INVALID_EVENT, invalidate);
+  }, []);
   useEffect(() => {
     const restore = (event: PageTransitionEvent) => { if (event.persisted) location.reload(); };
     window.addEventListener("pageshow", restore);
-    const channel = new BroadcastChannel("pt-market-auth");
-    channel.onmessage = event => {
-      if (event.data === "signed-out") { setProfile(null); location.replace("/login"); }
+    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("pt-market-auth");
+    if (channel) channel.onmessage = event => {
+      if (event.data === "signed-out") { authInvalid.current = true; setProfile(null); location.replace("/login"); }
     };
-    return () => { window.removeEventListener("pageshow", restore); channel.close(); };
+    return () => { window.removeEventListener("pageshow", restore); channel?.close(); };
   }, []);
   useEffect(() => {
     const controller = new AbortController();
-    // Revalidate permissions in the background without discarding the shell.
-    api<Profile>("/me", { signal: controller.signal }).then(value => { setProfile(value); setError(""); }).catch(err => {
-      if (controller.signal.aborted) return;
-      if (err instanceof RequestError && err.status === 401) location.replace("/login?returnTo=" + encodeURIComponent(location.pathname));
-      else setError(message(err));
-    });
-    return () => controller.abort();
+    let inFlight = false;
+    // Event-driven revalidation keeps unsaved forms mounted on transient failures.
+    const revalidate = () => {
+      if (inFlight || authInvalid.current || controller.signal.aborted) return;
+      inFlight = true;
+      void api<Profile>("/me", { signal: controller.signal }).then(value => {
+        if (!controller.signal.aborted && !authInvalid.current) { setProfile(value); setError(""); }
+      }).catch(err => {
+        if (!controller.signal.aborted && !authInvalid.current) setError(message(err));
+      }).finally(() => { inFlight = false; });
+    };
+    const resume = () => { if (document.visibilityState === "visible") revalidate(); };
+    revalidate();
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
   }, [pathname]);
   if (error && !profile) return <div className="workspace-picker"><Brand /><Notice tone="error" title="Unable to open your workspace">{error}</Notice><a href="/login" className="button button-secondary">Back to sign in</a></div>;
   if (!profile) return <div className="workspace-picker"><Brand /><Loading /></div>;
@@ -78,9 +107,10 @@ function WorkspaceContent() {
   </div>;
   const denied = (admin && !profile.is_admin) || (!admin && !account && !company) || segments.length > 5;
   const activePage = account ? "account" : page;
-  const primaryLinks = admin ? [["overview", "Overview", "layers"], ["verifications", "Verification reviews", "shield"], ["orders", "Orders", "truck"], ["funding", "Funding reviews", "document"]] as const : company?.kind === "supplier" ? supplierNav : buyerNav;
+  const primaryLinks = admin ? adminNav : company?.kind === "supplier" ? [...supplierNav, ["imports", "Bulk imports", "document"], ["settlements", "Settlements", "document"], ["reports", "Reports & exports", "document"]] as const : [...buyerNav, ["imports", "Bulk imports", "document"]] as const;
   const links = admin ? primaryLinks : [...primaryLinks, ...nav.slice(1)];
   const phaseTwo = (admin ? adminSections : company?.kind === "supplier" ? supplierSections : buyerSections).includes(activePage);
+  const phaseThree = (admin ? phaseThreeAdminSections : company?.kind === "supplier" ? phaseThreeSupplierSections : phaseThreeBuyerSections).includes(activePage) && !(activePage === "disputes" && segments[2]);
   return <div className="app-workspace">
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="workspace-sidebar"><Brand /><Link className="workspace-switch" href="/workspaces"><span className="workspace-initial">{admin ? "PT" : (company?.name ?? profile.display_name).slice(0, 1)}</span><span><strong>{admin ? "Administration" : company?.name ?? "Personal account"}</strong><small>{admin ? "Platform workspace" : company ? `${company.kind} workspace` : "Account settings"}</small></span><Icon name="chevron" /></Link>
@@ -89,13 +119,14 @@ function WorkspaceContent() {
     </aside>
     <div className="workspace-body"><header className="workspace-topbar"><button className="icon-button mobile-workspace-toggle" type="button" aria-label="Open workspace navigation" aria-expanded={mobile} onClick={() => setMobile(true)}><Icon name="menu" /></button><span>{admin ? "Platform" : company?.kind === "supplier" ? "Supplier workspace" : account ? "Account" : "Buyer workspace"}<span className="breadcrumb-separator">/</span>{titles[activePage] ?? "Workspace"}</span><Link href="/workspaces" className="text-button">Switch workspace</Link></header>
       <main id="main" className={`workspace-main${["business", "account"].includes(activePage) ? " workspace-main-settings" : ""}`} aria-busy={pending}>
-        <div className="app-page-heading"><div><h1>{titles[activePage] ?? "Workspace"}</h1><p>{admin ? "Keep business onboarding moving." : company?.name ?? "Manage your personal details and security."}</p></div>{company && <Status value={company.verification_status} />}</div>
+        <div className="app-page-heading"><div><h1>{titles[activePage] ?? "Workspace"}</h1><p>{admin ? "Platform administration" : company?.name ?? "Manage your personal details and security."}</p></div>{company && <Status value={company.verification_status} />}</div>
         {error && <Notice tone="error">{error}</Notice>}
         {stalled && <Notice tone="error" title="This page could not be opened">Navigation took longer than expected. Your workspace is still available. <button type="button" className="button button-secondary" onClick={async () => { if (await requestNavigation()) location.assign(stalled); }}>Retry page</button></Notice>}
         {pending ? <Loading /> : <div key={pathname} className="workspace-view">{denied ? <Empty title="This workspace isn’t available." action={<Link href="/workspaces" className="button button-primary">Choose a workspace</Link>}>You may not have access, or the workspace address may be incorrect.</Empty> :
         company?.company_status === "suspended" ? <Notice tone="error" title="This business is suspended.">Workspace actions are unavailable. Contact the platform administrator for a review.</Notice> :
         account ? <Account profile={profile} reload={reload} /> :
         activePage === "overview" ? <WorkspaceDashboard profile={profile} company={company} admin={admin} /> :
+        phaseThree ? <PhaseThreeView company={company} profile={profile} section={activePage} segments={segments.slice(2)} /> :
         phaseTwo ? <PhaseTwoView company={company} profile={profile} section={activePage} segments={segments.slice(2)} /> :
         admin && activePage === "verifications" ? <AdminVerifications profile={profile} verificationId={segments[2]} /> :
         company && activePage === "verification" ? <VerificationScreen company={company} reload={reload} /> :
@@ -109,12 +140,17 @@ function WorkspaceContent() {
 
 type MenuLink = readonly [string, string, React.ComponentProps<typeof Icon>["name"]];
 function WorkspaceMenu({ links, activePage, base, supplier, admin, onSelect }: { links: readonly MenuLink[]; activePage: string; base: string; supplier: boolean; admin: boolean; onSelect?: () => void }) {
-  const groups = supplier ? [
-    { key: "catalogue", label: "Catalogue", icon: "box" as const, pages: ["products", "inventory"] },
+  const groups = admin ? [
+    { key: "reviews", label: "Reviews & funding", icon: "shield" as const, pages: ["verifications", "funding", "disputes", "reconciliation", "settlements"] },
+    { key: "platform", label: "Platform settings", icon: "sliders" as const, pages: ["users", "businesses", "categories", "commissions"] },
+    { key: "operations", label: "Operations", icon: "layers" as const, pages: ["operations", "documents", "reports", "audit"] },
+  ] : supplier ? [
+    { key: "catalogue", label: "Catalogue", icon: "box" as const, pages: ["products", "inventory", "imports"] },
+    { key: "finance", label: "Business reporting", icon: "document" as const, pages: ["settlements", "reports"] },
     { key: "settings", label: "Business settings", icon: "sliders" as const, pages: ["supplier-profile", "delivery", "business", "addresses", "team", "verification"] },
   ] : [
     { key: "sourcing", label: "Sourcing", icon: "search" as const, pages: ["catalogue", "suppliers", "saved-lists"] },
-    { key: "purchasing", label: "Purchasing", icon: "box" as const, pages: ["cart", "quick-order", "quotations", "checkouts"] },
+    { key: "purchasing", label: "Purchasing", icon: "box" as const, pages: ["cart", "quick-order", "imports", "quotations", "checkouts"] },
     { key: "settings", label: "Business settings", icon: "sliders" as const, pages: ["business", "addresses", "team", "verification"] },
   ];
   const activeGroup = groups.find(group => group.pages.includes(activePage))?.key ?? "";
@@ -122,7 +158,6 @@ function WorkspaceMenu({ links, activePage, base, supplier, admin, onSelect }: {
   const generated = useId();
   useEffect(() => { setOpen(activeGroup); }, [activeGroup, activePage]);
   const item = ([key, label, icon]: MenuLink) => <Link key={key} href={`${base}/${key}`} onNavigate={onSelect} aria-current={activePage === key ? "page" : undefined}><Icon name={icon} />{label}</Link>;
-  if (admin) return <>{links.map(item)}</>;
   const group = (key: string) => {
     const value = groups.find(entry => entry.key === key)!;
     const expanded = open === key;
@@ -132,7 +167,7 @@ function WorkspaceMenu({ links, activePage, base, supplier, admin, onSelect }: {
       <div id={panelId} className="workspace-submenu" hidden={!expanded}>{links.filter(link => value.pages.includes(link[0])).map(item)}</div>
     </div>;
   };
-  return <>{links.filter(link => link[0] === "overview").map(item)}{supplier ? group("catalogue") : <>{group("sourcing")}{group("purchasing")}</>}{links.filter(link => ["rfqs", "orders"].includes(link[0])).map(item)}{group("settings")}</>;
+  return <>{links.filter(link => link[0] === "overview").map(item)}{admin ? <>{links.filter(link => link[0] === "orders").map(item)}{group("reviews")}{group("platform")}{group("operations")}</> : <>{supplier ? group("catalogue") : <>{group("sourcing")}{group("purchasing")}</>}{links.filter(link => ["rfqs", "orders"].includes(link[0])).map(item)}{supplier && group("finance")}{group("settings")}</>}</>;
 }
 
 function MobileNavigation({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {

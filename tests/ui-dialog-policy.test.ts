@@ -24,7 +24,7 @@ test("discard and category guards use the shared accessible modal and fail close
   assert.match(modal, /if \(!event.defaultPrevented\) resolve\(false\)/);
   const nav = await readFile("src/components/workspace/navigation.tsx", "utf8");
   assert.match(nav, /confirmNavigation\(blocks\)/);
-  assert.match(nav, /if \(!accepted\) return/);
+  assert.match(nav, /if \(!accepted \|\| location\.pathname !== pathname \|\| !notifyCaller\(\)\) return/);
   const editor = await readFile("src/components/phase2/supplier/product-editor.tsx", "utf8");
   assert.match(editor, /requestNavigation\(\{ title: "Change product category\?"/);
 });

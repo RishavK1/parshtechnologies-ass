@@ -7,6 +7,7 @@ import { ApiError, parse, requireValue, safeError } from "../shared/errors.ts";
 import { readBytes } from "../http/router.ts";
 import { assertBrowserOrigin, openTokens, readSessionCookie, sealTokens, sessionCookie, sessionHash } from "./security.ts";
 import { browserOperationAllowed, publicBrowserOperation } from "./access.ts";
+import { authRequest } from "../supabase/auth.ts";
 
 const tokensSchema = z.object({
   access_token: z.string().min(32).max(8192),
@@ -73,7 +74,13 @@ export function createBrowserHandler(config = readConfig()) {
       if (expiry * 1000 < Date.now() + 60000) {
         // The row lock coordinates refresh rotation across tabs AND app instances.
         const result = await internal(request, "/auth/refresh", "POST", JSON.stringify({ refresh_token: tokens.refresh_token }));
-        if (!result.ok) throw new ApiError(result.status >= 500 ? 503 : 401, "SESSION_EXPIRED", "Your session could not be refreshed. Sign in again.");
+        if (!result.ok) {
+          const payload = await result.json();
+          if (result.status === 401 && payload.error?.code === "AUTH_REJECTED") {
+            throw new ApiError(401, "SESSION_EXPIRED", "Your session has ended. Sign in again.");
+          }
+          throw new ApiError(result.status, payload.error?.code ?? "AUTH_UNAVAILABLE", "Your session could not be refreshed. Try again later.");
+        }
         tokens = parse(tokensSchema, (await result.json()).data.session);
         await db.query("UPDATE market_private.browser_sessions SET encrypted_tokens=$2 WHERE token_hash=$1", [sessionHash(token), sealTokens(tokens)]);
       }
@@ -81,6 +88,7 @@ export function createBrowserHandler(config = readConfig()) {
     });
   }
   async function handle(request: Request): Promise<Response> {
+    let clearCookie = false;
     try {
       const url = new URL(request.url);
       const path = url.pathname.slice("/api/browser".length);
@@ -99,28 +107,59 @@ export function createBrowserHandler(config = readConfig()) {
         return Response.json(payload, { headers: responseHeaders });
       }
       requireValue(browserOperationAllowed(request.method, path), 404, "NOT_FOUND", "This workspace endpoint is not available.");
+      if (path === "/auth/logout" && request.method === "POST") {
+        clearCookie = true;
+        const cookie = readSessionCookie(request);
+        // Commit local revocation before any external request; logout never refreshes.
+        const row = cookie ? await service(async db => (await db.query(
+          "DELETE FROM market_private.browser_sessions WHERE token_hash=$1 RETURNING encrypted_tokens", [sessionHash(cookie)])).rows[0]) : null;
+        let providerRevoked = config.authMode !== "supabase";
+        if (row && config.authMode === "supabase") {
+          try {
+            const tokens = parse(tokensSchema, openTokens(row.encrypted_tokens));
+            // Provider verifies the existing token; no live business actor gate is needed to revoke it.
+            await authRequest(config, "/logout?scope=local", undefined, tokens.access_token);
+            providerRevoked = true;
+          } catch { /* Local sign-out is complete; do not blindly retry provider side effects. */ }
+        }
+        return Response.json({ data: { signed_out: true, provider_revoked: providerRevoked } },
+          { headers: { ...responseHeaders, "set-cookie": sessionCookie(request, "", true) } });
+      }
       if (publicBrowserOperation(request.method, path) && !readSessionCookie(request)) {
         const body = request.method === "GET" ? undefined : await readBytes(request, 16384);
         const result = await internal(request, path, request.method, body);
         for (const [key, value] of Object.entries(responseHeaders)) result.headers.set(key, value);
         return result;
       }
-      const tokens = await current(request);
-      if (path === "/auth/logout" && request.method === "POST") {
-        const result = await internal(request, path, "POST", undefined, tokens.access_token);
-        if (!result.ok) return result;
-        await service(db => db.query("DELETE FROM market_private.browser_sessions WHERE token_hash=$1", [sessionHash(readSessionCookie(request)!)]));
-        result.headers.set("set-cookie", sessionCookie(request, "", true));
-        return result;
-      }
       const body = request.method === "GET" ? undefined : await readBytes(request, path.endsWith("/content") ? 4 * 1024 * 1024 : 256 * 1024);
-      const result = await internal(request, path, request.method, body, tokens.access_token);
+      const isPublic = publicBrowserOperation(request.method, path);
+      const invalidate = async () => {
+        const cookie = readSessionCookie(request);
+        if (cookie) await service(db => db.query("DELETE FROM market_private.browser_sessions WHERE token_hash=$1", [sessionHash(cookie)]));
+        clearCookie = true;
+      };
+      let tokens: Tokens | undefined;
+      try { tokens = await current(request); }
+      catch (error) {
+        const safe = safeError(error);
+        if (!isPublic || safe.status !== 401 || !["SESSION_EXPIRED", "INVALID_SESSION"].includes(safe.code)) throw error;
+        await invalidate();
+      }
+      let result = await internal(request, path, request.method, body, tokens?.access_token);
+      if (isPublic && tokens && result.status === 401) {
+        const payload = await result.clone().json();
+        if (["INVALID_SESSION", "AUTH_REJECTED"].includes(payload.error?.code)) {
+          await invalidate();
+          result = await internal(request, path, request.method, body);
+        }
+      }
       for (const [key, value] of Object.entries(responseHeaders)) result.headers.set(key, value);
+      if (clearCookie) result.headers.set("set-cookie", sessionCookie(request, "", true));
       return result;
     } catch (error) {
       const safe = safeError(error);
       return Response.json({ error: { code: safe.code, message: safe.message, ...(safe.details ? { details: safe.details } : {}) } },
-        { status: safe.status, headers: responseHeaders });
+        { status: safe.status, headers: { ...responseHeaders, ...(clearCookie ? { "set-cookie": sessionCookie(request, "", true) } : {}) } });
     }
   }
   return { handle, close: async () => { await app.close(); await pool.end(); } };

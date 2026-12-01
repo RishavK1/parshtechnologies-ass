@@ -7,6 +7,14 @@ export class RequestError extends Error {
     super(message); this.code = code; this.status = status; this.details = details; this.requestId = requestId;
   }
 }
+export const AUTH_INVALID_EVENT = "pt:auth-invalid";
+function notifyAuthInvalid(path: string, error: RequestError) {
+  // Failed sign-in/verification must not invalidate an existing workspace session.
+  const publicAuth = /^\/(?:session|auth\/(?:signup|password\/reset|resend|login|verify|refresh))(?:\?|$)/.test(path);
+  if (!publicAuth && (error.status === 401 || error.status === 403 && error.code === "ACCOUNT_SUSPENDED") && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent<RequestError>(AUTH_INVALID_EVENT, { detail: error }));
+  }
+}
 export async function api<T = unknown>(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal; idempotencyKey?: string } = {}): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort(options.signal?.reason);
@@ -30,12 +38,20 @@ async function apiRequest<T>(path: string, options: { method?: string; body?: un
     headers: { "x-pt-browser": "1", ...(options.body === undefined ? {} : { "content-type": "application/json" }), ...(options.idempotencyKey ? { "idempotency-key": options.idempotencyKey } : {}) },
     ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
   });
-  const payload = await response.json().catch(() => { throw new RequestError("The server returned an unreadable response. Retry the read before repeating any action.", "INVALID_RESPONSE", response.status); });
+  const payload = await response.json().catch(() => {
+    const error = new RequestError("The server returned an unreadable response. Retry the read before repeating any action.", "INVALID_RESPONSE", response.status);
+    notifyAuthInvalid(path, error); throw error;
+  });
+  if (!payload || typeof payload !== "object") {
+    const error = new RequestError("The server returned an unreadable response. Retry the read before repeating any action.", "INVALID_RESPONSE", response.status);
+    notifyAuthInvalid(path, error); throw error;
+  }
   if (!response.ok) {
     const details = Array.isArray(payload.error?.details) ? payload.error.details
       .filter((issue: { field?: unknown; message?: unknown }) => typeof issue.field === "string" && typeof issue.message === "string")
       .map((issue: { field: string; message: string }) => `${issue.field.replaceAll("_", " ")}: ${issue.message}`).join(" ") : "";
-    throw new RequestError(details || payload.error?.message || "The request could not be completed.", payload.error?.code ?? "REQUEST_FAILED", response.status, payload.error?.details, payload.requestId);
+    const error = new RequestError(details || payload.error?.message || "The request could not be completed.", payload.error?.code ?? "REQUEST_FAILED", response.status, payload.error?.details, payload.requestId);
+    notifyAuthInvalid(path, error); throw error;
   }
   if (path === "/auth/logout" && typeof BroadcastChannel !== "undefined") {
     const channel = new BroadcastChannel("pt-market-auth"); channel.postMessage("signed-out"); channel.close();
@@ -49,8 +65,12 @@ export async function downloadDocument(id: string, filename: string) {
   return downloadPrivate(`/documents/${id}/download`, filename);
 }
 export async function downloadPrivate(path: string, filename: string) {
-  const response = await fetch(`/api/browser${path}`, { cache: "no-store", credentials: "same-origin", headers: { "x-pt-browser": "1" } });
-  if (!response.ok) throw new Error("This document cannot be downloaded. Please try again.");
+  const response = await fetch(`/api/browser${path}`, { cache: "no-store", credentials: "same-origin", headers: { "x-pt-browser": "1" }, signal: AbortSignal.timeout(20_000) });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    const error = new RequestError(payload?.error?.message ?? "This document cannot be downloaded. Please try again.", payload?.error?.code ?? "DOWNLOAD_FAILED", response.status);
+    notifyAuthInvalid(path, error); throw error;
+  }
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a"); link.href = url; link.download = filename; link.click();
@@ -61,8 +81,12 @@ export async function uploadPrivateFile(file: File, companyId: string, purpose: 
   const intent = await api<{ id: string }>("/files/uploads", { method: "POST", body: {
     company_id: companyId, filename: file.name, mime_type: file.type, size: file.size, purpose,
   } });
-  const response = await fetch(`/api/browser/files/${intent.id}/content`, { method: "PUT", credentials: "same-origin", headers: { "x-pt-browser": "1", "content-type": file.type }, body: file });
-  if (!response.ok) { const payload = await response.json().catch(() => null); throw new Error(payload?.error?.message ?? "The upload failed. Select the file again to retry."); }
+  const response = await fetch(`/api/browser/files/${intent.id}/content`, { method: "PUT", credentials: "same-origin", headers: { "x-pt-browser": "1", "content-type": file.type }, body: file, signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    const error = new RequestError(payload?.error?.message ?? "The upload failed. Select the file again to retry.", payload?.error?.code ?? "UPLOAD_FAILED", response.status);
+    notifyAuthInvalid(`/files/${intent.id}/content`, error); throw error;
+  }
   await api(`/files/${intent.id}/confirm`, { method: "POST" });
   return { id: intent.id, filename: file.name };
 }
