@@ -276,7 +276,7 @@ Paths below are relative to the application origin. `{companyId}` is a business 
 | `/suppliers` | Public | Filter by category, open supplier → verified supplier results. |
 | `/suppliers/{supplierId}` | Public visibility | Inspect profile/open products → current live supplier catalogue. |
 | `/login` | Guest | Submit private test credentials → workspace/safe return destination; invalid credentials show error. |
-| `/signup` | Guest | Register controlled inbox, password ≥12 characters → confirmation-email guidance. |
+| `/signup` | Guest | Register with a work or Gmail address, password ≥12 characters; test, placeholder and disposable domains are rejected → confirmation-email guidance. |
 | `/verify-email` | Public | Resend confirmation → generic acknowledgement and cooldown. |
 | `/forgot-password` | Public | Request recovery → generic email instruction without account disclosure. |
 | `/reset-password` | Valid recovery/session | Set/confirm password → success; missing context cannot reset an account. |

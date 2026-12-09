@@ -3,18 +3,24 @@ import type { Route } from "../http/router.ts";
 import { route } from "../http/router.ts";
 import { signedIn } from "../auth.ts";
 import { requireValue } from "../shared/errors.ts";
+import { emailAddressProblem } from "../shared/email.ts";
 import { authRequest, bearerToken, publicSession } from "./auth.ts";
 import { supabaseConfig } from "./client.ts";
 
 const email = z.email().max(254);
+const signupEmail = z.string().trim().superRefine((value, ctx) => {
+  const problem = emailAddressProblem(value);
+  if (problem) ctx.addIssue({ code: "custom", message: problem });
+}).pipe(email);
 const password = z.string().min(12).max(128);
+const signup = z.object({ email: signupEmail, password, display_name: z.string().trim().min(1).max(160) }).strict();
 const credentials = z.object({ email, password: z.string().min(1).max(128) }).strict();
 // Refresh tokens are opaque; their length/format is controlled by the provider.
 const refresh = z.object({ refresh_token: z.string().min(1).max(4096) }).strict();
 
 export const authRoutes: Route[] = [
   route("POST", "/auth/signup", "auth-public", "Register and request email verification", async ctx => {
-    const body = await ctx.body(z.object({ email, password, display_name: z.string().trim().min(1).max(160) }).strict());
+    const body = await ctx.body(signup);
     const service = supabaseConfig(ctx.config);
     const query = service.redirectUrl ? `?redirect_to=${encodeURIComponent(service.redirectUrl)}` : "";
     await authRequest(ctx.config, `/signup${query}`, { email: body.email, password: body.password, data: { display_name: body.display_name } });

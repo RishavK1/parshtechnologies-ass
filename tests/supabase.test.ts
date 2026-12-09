@@ -170,11 +170,20 @@ test("signup/recovery redirects are server-controlled and user-supplied admin fi
     assert.ok(String(url).includes(encodeURIComponent(service.supabase.redirectUrl)));
     const body = JSON.parse(String(options?.body));
     assert.deepEqual(body.data, { display_name: "Buyer" });
+    assert.equal(body.email, body.email.trim());
     return Response.json({ user: verifiedUser });
   }, async () => {
-    assert.equal((await signup.handler(context({ email: "test@example.com", password: "strong-password-123", display_name: "Buyer" })) as { verification_required: boolean }).verification_required, true);
-    await assert.rejects(signup.handler(context({ email: "test@example.com", password: "strong-password-123", display_name: "Buyer", role: "admin" })), { code: "VALIDATION_ERROR" });
-    await assert.rejects(signup.handler(context({ email: "test@example.com", password: "weak", display_name: "Buyer" })), { code: "VALIDATION_ERROR" });
+    assert.equal((await signup.handler(context({ email: "  buyer@parshtechnologies.com  ", password: "strong-password-123", display_name: "Buyer" })) as { verification_required: boolean }).verification_required, true);
+    assert.equal((await signup.handler(context({ email: "priya.sharma@gmail.com", password: "strong-password-123", display_name: "Buyer" })) as { verification_required: boolean }).verification_required, true);
+    await assert.rejects(signup.handler(context({ email: "buyer@parshtechnologies.com", password: "strong-password-123", display_name: "Buyer", role: "admin" })), { code: "VALIDATION_ERROR" });
+    await assert.rejects(signup.handler(context({ email: "buyer@parshtechnologies.com", password: "weak", display_name: "Buyer" })), { code: "VALIDATION_ERROR" });
+    for (const address of ["test@test.com", "user@example.com", "buyer@mailinator.com", "test@gmail.com"]) {
+      const failure = await signup.handler(context({ email: address, password: "strong-password-123", display_name: "Buyer" }))
+        .then(() => null, (error: unknown) => error as { code?: string; details?: { field?: string; message?: string }[] });
+      assert.equal(failure?.code, "VALIDATION_ERROR", address);
+      assert.equal(failure?.details?.[0]?.field, "email", address);
+      assert.match(failure?.details?.[0]?.message ?? "", /work email|temporary|complete email/i, address);
+    }
   });
 });
 test("opaque refresh tokens are forwarded without inventing provider length constraints", async () => {

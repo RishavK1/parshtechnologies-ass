@@ -6,6 +6,7 @@ import { api, RequestError } from "./api";
 import { ActionForm, Brand, Field, Notice, PasswordField } from "./ui";
 import { Icon } from "../home/icons";
 import { safeReturnPath } from "../../server/browser/return-path";
+import { emailAddressProblem } from "../../server/shared/email";
 import { useSessionProfile } from "../home/live";
 import { WorkspaceLink } from "./navigation";
 import "./auth-results.css";
@@ -104,6 +105,10 @@ export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
       </> :
       <ActionForm warnOnLeave={false} key={mode} submit={mode === "login" ? "Sign in" : mode === "signup" ? "Create account" : "Send recovery link"} onSave={async data => {
         const userEmail = String(data.get("email")); setEmail(userEmail);
+        if (mode === "signup") {
+          const problem = emailAddressProblem(userEmail);
+          if (problem) throw new Error(problem);
+        }
         if (mode === "login") {
           await api("/auth/login", { method: "POST", body: { email: userEmail, password: data.get("password") } });
           // Re-read the server profile before redirecting; never infer identity from a write.
@@ -118,6 +123,7 @@ export function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
       }}>
         {mode === "signup" && <Field label="Your name" name="display_name" autoComplete="name" placeholder="How should we address you?" minLength={1} maxLength={160} required />}
         <Field label="Email address" name="email" type="email" autoComplete="email" placeholder="you@company.com" maxLength={254} required />
+        {mode === "signup" && <p className="field-hint">Use your work email or a Gmail address. Test and temporary addresses are not accepted.</p>}
         {mode !== "forgot-password" && <PasswordField minLength={mode === "login" ? 1 : 12} autoComplete={mode === "login" ? "current-password" : "new-password"} />}
         {mode === "signup" && <><PasswordField label="Confirm password" name="confirm_password" /><p className="field-hint">Use at least 12 characters. You’ll choose your business type after confirming your email.</p></>}
         {mode === "login" && <div className="auth-form-link"><a href="/forgot-password">Forgot password?</a></div>}
